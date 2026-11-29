@@ -12,6 +12,7 @@ New to the codebase? Read the **feature** docs first; they explain a whole featu
 
 | Feature | Doc | Changes |
 |---|---|---|
+| Bank connection | [bank-connection](features/bank-connection_feature.md) | https callback page, loopback listener |
 | Categories | [categories](features/categories_feature.md) | #32, rename from this month |
 | Dashboard | [dashboard](features/dashboard_feature.md) | cards, swap, titles, spending by group, savings choices |
 | Upload transactions | [upload-transactions](features/upload-transactions_feature.md) | #32, #33, #37, #47, refunds, previous-month dates, one drop zone |
@@ -31,6 +32,7 @@ New to the codebase? Read the **feature** docs first; they explain a whole featu
 | 2026-11-29 | Rename or move a line from this month on | Categories | [decisions](key-decisions/2026-11-29-rename-from-this-month_decisions.md) |
 | 2026-11-29 | A month takes entries dated in the month before | Upload transactions, Month Budget | [decisions](key-decisions/2026-11-29-previous-month-dates_decisions.md) |
 | 2026-11-29 | One drop zone, the account chosen at Review | Upload transactions | [decisions](key-decisions/2026-11-29-single-drop-zone_decisions.md) |
+| 2026-11-29 | Bank connection redirect: a Pages relay and a loopback listener | Bank connection | [decisions](key-decisions/2026-11-29-bank-callback_decisions.md) |
 
 ### Pull requests (until 2026-10-30)
 
