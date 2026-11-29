@@ -205,6 +205,23 @@
 .upload-fold.is-open .upload-fold-caret { transform: rotate(90deg); }
 .upload-fold.is-open + .upload-row { border-top: 1px solid var(--rule-faint); }
 
+/* The Transfers section: the same fold, at the foot of the whole list. It
+   closes the list rather than a section, so it takes the full rule that
+   divides one account from the next; first in the list (an upload of only
+   transfers), it needs none. Opened, each account's transfers sit under a
+   quiet line naming it, a step below the account separator: no Inkwell, the
+   name set in the fold's own size, starting where the fold's words do, under
+   its caret. */
+.upload-section + .upload-transfers > .upload-fold { border-top-color: var(--rule); }
+.upload-transfers:first-child > .upload-fold { border-top: 0; }
+.upload-transfers-from {
+  display: flex; align-items: baseline; gap: var(--space-3);
+  padding: var(--space-3) var(--space-6) var(--space-1) calc(var(--space-6) + 14px + var(--space-2));
+  border-top: 1px solid var(--rule-faint);
+  font-size: var(--text-12); color: var(--faint);
+}
+.upload-transfers-name { font-weight: 600; color: var(--muted); }
+
 /* ---- row actions ---------------------------------------------------------
    Two buttons on every row, the note and a menu of the row's other options,
    quiet until engaged: invisible and unreachable until the row is hovered or

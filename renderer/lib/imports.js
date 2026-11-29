@@ -65,6 +65,23 @@ export function onlyOutOfMonth(row) {
   return warns.length === 1 && warns[0].key === "out_of_month";
 }
 
+/** The review's sections, [{ entry, rows }], split in two: each account's
+ *  own rows, and its transfers, which leave it for one Transfers section at
+ *  the foot of the list. A transfer is money moving between the household's
+ *  own accounts, so it is no part of any one account's spending. Both keep
+ *  the accounts' order and the rows' own, and drop an account left with
+ *  none: an account of only transfers draws no section of its own. */
+export function splitTransfers(sections) {
+  const own = [], transfers = [];
+  for (const { entry, rows } of sections) {
+    const moved = rows.filter((r) => r.kind === "transfer");
+    const rest = rows.filter((r) => r.kind !== "transfer");
+    if (rest.length > 0) own.push({ entry, rows: rest });
+    if (moved.length > 0) transfers.push({ entry, rows: moved });
+  }
+  return { sections: own, transfers };
+}
+
 /** Whether Confirm would write this row as an entry: ticked, importable, a
  *  spend rather than a transfer, not matched to an entry already there, and
  *  with an amount and a category to write. */

@@ -21,6 +21,10 @@ Every actual entry used to be typed by hand: a month of spending across several 
 - **Same as existing** links a bank row to an entry you already typed instead of creating a new one, and teaches the classifier.
 - **Notes.** The pencil opens a note under the row, written onto the entry on Confirm. A matched row, a transfer, money back or a blocked row takes none, since it writes no entry; its pencil is there but disabled.
 - **Transfers.** A row marked as a transfer, or guessed to be one, shows only its "Transfer" chip. It writes nothing, so a category check, a possible duplicate or a date outside the month has nothing to say about it.
+  - Transfers leave their account's rows for one **Transfers** section at the foot of the list, closed until opened ("3 transfers"). Opened, each account's transfers sit under a quiet line naming the account and its bank.
+  - An account's separator counts its rows without its transfers. An account whose rows are all transfers has no section of its own.
+  - Marking a row as a transfer moves it into the section; switching it back to a spend (from its menu, or by ticking it) moves it back to its account.
+  - Under a filter, the transfers it finds are in the section too, which starts open.
 - **Teach without importing.** Pick a category for a row and leave it unticked: Confirm writes no entry for it, but the classifier learns its category. The footer counts these ("3 to learn from"), and Confirm works even when they are all there is.
 - **Refunds.** Money in is matched to the purchase it gives back for: a purchase on the same card, from the same shop, up to 90 days earlier, with enough of it not yet refunded. The review suggests the likeliest one, and the row reads "Refund of H&M, 5 Oct" where its labels would be. **Refund of…** in the row's menu lists the others plus **No purchase**.
   - Any money in can be chosen as a refund of **any purchase**, not only one from the same shop: **Refund of…** has a search that lists recent purchases on every card and narrows by name or category as you type. It offers purchases from the 90 days before the money came in, with room left for it.
@@ -119,3 +123,4 @@ stateDiagram-v2
 | 2026-10-31 | staging | Each row ends in a note button and a menu (Transfer, Refund of…, Same as existing…, Unlink) instead of a button for each. |
 | 2026-10-31 | staging | Money back leaves the category column empty instead of saying "Money back". |
 | 2026-10-31 | staging | Ticking a transfer imports it as a spend; **Lock transfers** on the review stops that. |
+| 2026-11-29 | staging | Transfers sit in one closed **Transfers** section at the foot of the review, grouped by account, instead of among each account's rows. |

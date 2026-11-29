@@ -3,8 +3,8 @@
 
    Two steps in one sheet. Upload: a drop zone per bank account, each taking
    one or more CSVs. Review: every parsed row in one list, a separator per
-   account, with the classifier's guess and the labels that say why a row is
-   or is not ticked. Confirm writes the ticked rows as entries in the month
+   account and the transfers gathered at the foot, with the classifier's
+   guess and the labels that say why a row is or is not ticked. Confirm writes the ticked rows as entries in the month
    you are on.
 
    The review is the server's, recomputed on every read (classifier, labels,
@@ -14,7 +14,7 @@
    ============================================================ */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AnchoredMenu, ConfirmDialog, EmptyState, Icons, Sheet, TextInline } from './ui/index.js';
-import { confirmReceipt, cx, fmt, importOutcome, isBlocked, isInert, labelCounts, monthLabel, onlyOutOfMonth, shortDate, sinkBlocked } from './lib/index.js';
+import { confirmReceipt, cx, fmt, importOutcome, isBlocked, isInert, labelCounts, monthLabel, onlyOutOfMonth, shortDate, sinkBlocked, splitTransfers } from './lib/index.js';
 import { MONTH_NAMES } from './lib/dates.js';
 import { useStore } from './store.jsx';
 
@@ -574,19 +574,23 @@ function CategoryPicker({ row, categories, disabled, onChange }) {
    warning is that they fall outside this one; those fold under a disclosure
    at the foot of the section, closed until asked for, so the month's own
    rows are what the list is about. A filter shows exactly what it found, so
-   while one is on nothing folds. */
+   while one is on nothing folds.
+
+   The count is the account's rows less its transfers, filter or no filter:
+   the transfers are counted in their own section, at the foot. */
 function AccountSection({ entry, rows, folding, review, currency, onUpdate, lockTransfers }) {
   const { account, bank } = entry;
   const [open, setOpen] = useState(false);
   const outside = folding ? rows.filter(onlyOutOfMonth) : [];
   const shown = folding ? rows.filter((r) => !onlyOutOfMonth(r)) : rows;
+  const own = entry.rows.filter((r) => r.kind !== "transfer").length;
   const draw = (r) => <ReviewRow key={r.id} row={r} review={review} currency={currency} onUpdate={onUpdate} lockTransfers={lockTransfers} />;
   return (
     <section className="upload-section" data-account-section={account.id} aria-label={`${account.name} rows`}>
       <div className="upload-separator" data-account-separator>
         <span className="upload-separator-name">{account.name}</span>
         {bank && <span className="upload-separator-bank">{bank.name}</span>}
-        <span className="num upload-separator-count">{entry.rows.length} {entry.rows.length === 1 ? "row" : "rows"}</span>
+        <span className="num upload-separator-count">{own} {own === 1 ? "row" : "rows"}</span>
       </div>
       {sinkBlocked(shown).map(draw)}
       {outside.length > 0 && (
@@ -599,6 +603,37 @@ function AccountSection({ entry, rows, folding, review, currency, onUpdate, lock
           {open && sinkBlocked(outside).map(draw)}
         </>
       )}
+    </section>
+  );
+}
+
+/* Every transfer in the review, from every account, in one section at the
+   foot of the list. A transfer is money moving between the household's own
+   accounts: it writes nothing, so it is set apart from the spending rather
+   than left among it. It folds the way rows outside the month do, behind a
+   disclosure that says how many, closed until asked for; under a filter it
+   starts open, since a filter shows exactly what it found. Opened, each
+   account's transfers sit under a quiet line naming it, since the account
+   separators no longer frame them. The rows are the same rows as anywhere
+   else in the review. */
+function TransfersSection({ groups, open, onToggle, review, currency, onUpdate, lockTransfers }) {
+  const count = groups.reduce((n, g) => n + g.rows.length, 0);
+  return (
+    <section className="upload-section upload-transfers" data-transfers aria-label="Transfers">
+      <button type="button" className={cx("upload-fold", open && "is-open")} data-transfers-fold
+        aria-expanded={open} onClick={onToggle}>
+        <Icons.right size={14} className="upload-fold-caret" />
+        <span className="num">{count}</span> {count === 1 ? "transfer" : "transfers"}
+      </button>
+      {open && groups.map(({ entry, rows }) => (
+        <div key={entry.account.id} className="upload-transfers-account" data-transfers-account={entry.account.id}>
+          <div className="upload-transfers-from">
+            <span className="upload-transfers-name" data-transfers-account-name>{entry.account.name}</span>
+            {entry.bank && <span>{entry.bank.name}</span>}
+          </div>
+          {sinkBlocked(rows).map((r) => <ReviewRow key={r.id} row={r} review={review} currency={currency} onUpdate={onUpdate} lockTransfers={lockTransfers} />)}
+        </div>
+      ))}
     </section>
   );
 }
@@ -625,19 +660,25 @@ function ReviewStep({ review, currency, busy, onUpdate, onBack, onDiscard, onCon
   const { state, dispatch } = useStore();
   const lockTransfers = state.settings.lockTransfers === true;
   const [filter, setFilter] = useState(null);
+  // The Transfers section's open state: null until it is pressed, and then
+  // whatever it was pressed to. Held here rather than in the section, so it
+  // outlives the section going while it has no rows. Each new filter puts it
+  // back to its default.
+  const [transfersOpen, setTransfersOpen] = useState(null);
   const counts = labelCounts(review.accounts);
   // A filter whose last row has gone (ticked, re-labelled) lets go by itself.
   const active = counts.some((c) => c.key === filter) ? filter : null;
-  const sections = review.accounts
-    .map((entry) => ({ entry, rows: active ? entry.rows.filter((r) => r.labels.some((l) => l.key === active)) : entry.rows }))
-    .filter((s) => s.rows.length > 0);
+  const { sections, transfers } = splitTransfers(review.accounts
+    .map((entry) => ({ entry, rows: active ? entry.rows.filter((r) => r.labels.some((l) => l.key === active)) : entry.rows })));
+  const showTransfers = transfersOpen ?? !!active;
+  const pickFilter = (key) => { setFilter(key); setTransfersOpen(null); };
   return (
     <div data-review className="upload-review">
       {/* The filters on the left; on the right, a preference that holds for
           every upload. It is drawn as a filter chip is (pressed, not
           coloured), since it is a switch of the same weight. */}
       <div className="upload-toolbar">
-        <FilterChips counts={counts} active={active} onPick={setFilter} />
+        <FilterChips counts={counts} active={active} onPick={pickFilter} />
         <button type="button" data-lock-transfers aria-pressed={lockTransfers}
           className={cx("upload-filter upload-lock", lockTransfers && "is-on")}
           title={lockTransfers ? "Transfers can't be ticked. Press to let a tick import one as spending." : "Ticking a transfer imports it as spending. Press to stop that."}
@@ -645,13 +686,17 @@ function ReviewStep({ review, currency, busy, onUpdate, onBack, onDiscard, onCon
           Lock transfers
         </button>
       </div>
-      {sections.length === 0 ? (
+      {sections.length === 0 && transfers.length === 0 ? (
         <EmptyState icon={Icons.copy} inline>None of these files had a transaction in them to review.</EmptyState>
       ) : (
         <div className="panel is-clipped upload-list">
           {sections.map(({ entry, rows }) => (
             <AccountSection key={entry.account.id} entry={entry} rows={rows} folding={!active} review={review} currency={currency} onUpdate={onUpdate} lockTransfers={lockTransfers} />
           ))}
+          {transfers.length > 0 && (
+            <TransfersSection groups={transfers} open={showTransfers} onToggle={() => setTransfersOpen(!showTransfers)}
+              review={review} currency={currency} onUpdate={onUpdate} lockTransfers={lockTransfers} />
+          )}
         </div>
       )}
       <ReviewFoot review={review} currency={currency} busy={busy} onBack={onBack} onDiscard={onDiscard} onConfirm={onConfirm} />
