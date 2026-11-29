@@ -1,6 +1,6 @@
 # Feature: categories
 
-**PRs:** [#32](../pr-overview/pr32-categories_overview.md) · **Used by:** [upload transactions](upload-transactions_feature.md)
+**PRs:** [#32](../pr-overview/pr32-categories_overview.md) · **Decisions:** [rename from this month](../key-decisions/2026-11-29-rename-from-this-month_decisions.md) · **Used by:** [upload transactions](upload-transactions_feature.md)
 
 ## Context
 
@@ -9,7 +9,8 @@ A budget line such as "Groceries" recurs every month, but the app used to store 
 ## What it does
 
 - Each budget line belongs to a **category** that is the same in every month. A month has one **plan line** per category (its planned amount that month).
-- **Renaming or moving** a line changes the category in every month, past ones included.
+- **Renaming or moving** a line changes the category in every month, past ones included, when no earlier month has it.
+- When an **earlier month has the line**, renaming or moving it asks first: **Every month** (as above) or **From this month on**. "From this month on" splits the category: earlier months keep the old name and group, this month and later ones get a new category. Cancel changes nothing.
 - Adding a line or group by a name that already exists **reuses** it rather than creating a duplicate.
 - **Settings → Categories** lists every category with its usage, and lets you:
   - **archive** one (hidden from pickers and new months, history kept)
@@ -32,12 +33,41 @@ erDiagram
 
 | You do | What happens |
 |---|---|
-| Rename or move a line | The category changes in every month |
+| Rename or move a line no earlier month has | The category changes in every month |
+| Rename or move a line an earlier month has | Asks "From this month on" or "Every month" |
+| … and pick "Every month" | The category changes in every month, past ones included |
+| … and pick "From this month on" | A new category (same default account; same group just after the old one, or the end of the new group) takes this month's and later months' lines, their entries, and upload rows categorised as the old one in uploads for those months. Earlier months keep the old category. |
 | Delete a line from a month | Only that month's line goes; the category is deleted once nothing uses it |
 | Delete a group from a month | That month's lines go; the group is archived if other months use it, deleted otherwise |
 | Archive a category | Hidden from pickers and new months; history kept |
 | Merge A into B | Lines and entries move to B; same-month lines are summed; A is deleted |
 | Start a new month | Copies the plan lines of non-archived categories |
+
+A split, in months M-1, M and M+1, renaming in M:
+
+```mermaid
+flowchart LR
+    subgraph before["Before"]
+        A1["M-1 line"] --> C1["Lakeside"]
+        A2["M line"] --> C1
+        A3["M+1 line"] --> C1
+    end
+    subgraph after["After 'From this month on'"]
+        B1["M-1 line"] --> D1["Lakeside"]
+        B2["M line"] --> D2["Harbour Tickets (new)"]
+        B3["M+1 line"] --> D2
+    end
+    before --> after
+```
+
+The rules a split keeps:
+
+- **One transaction.** The new category, the lines and the upload rows move together or not at all (`splitCategory`).
+- **Upload rows follow by month.** Rows categorised as the old category move when their upload belongs to month M or later, so the classifier learns the old category from earlier months and the new one from the rest.
+- **Names clash as a rename does.** If any category in the target group already has the new name, the change is refused and points at merging in Settings. That includes the old category itself, so moving back into the old group is refused too.
+- **Same name means every month.** A change of case or spacing only is the same name, so it renames every month without asking.
+- **No earlier month, no split.** From the first month a category has, "from this month on" is every month, so the app doesn't ask.
+- **The old category stays active.** It isn't archived, so the classifier keeps learning it from earlier months and it can be picked again.
 
 Existing databases were converted by migration 8, which runs after an automatic backup. It merges per-month copies by name and keeps every entry attached.
 
@@ -46,23 +76,27 @@ Existing databases were converted by migration 8, which runs after an automatic 
 | Area | Files |
 |---|---|
 | Schema and migration | `database/schema.sql`, `database/migrations.ts` |
-| Category rules (rename, prune, archive, merge) | `database/repositories/categories.ts` |
+| Category rules (rename, split, prune, archive, merge) | `database/repositories/categories.ts` |
 | Month reads and writes | `database/repositories/months.ts` |
 | IPC | `main/ipc/categories.ts`, `main/ipc/groups.ts`, `main/ipc/items.ts` |
-| UI | `renderer/Settings.jsx` (Categories), `renderer/MonthGroups.jsx`, `renderer/store.jsx` |
+| UI | `renderer/Settings.jsx` (Categories), `renderer/MonthGroups.jsx` (the rename and move question), `renderer/ui/overlays.jsx` (`ChoiceDialog`), `renderer/store.jsx` |
 
 ## Limits and what's parked
 
 - Groups can't be merged; renaming a group into an existing name is refused.
-- A category's name and group can't differ between months.
+- A category's name and group can't differ between months. "From this month on" gives later months a new category instead.
+- A split can't be undone from the app. Moving the line back into the old group meets the old category's name, so a split move has no Undo. Joining the two again is a merge in Settings.
+- Dashboard cards that look at the old category keep looking at it after a split. Pick the new one from the card's menu.
 - A merge can only be undone by restoring the backup it takes.
 
 ## Changes
 
 1. [#32](../pr-overview/pr32-categories_overview.md): month-independent groups and categories, migration 8, archive and merge.
+2. [Rename from this month](../key-decisions/2026-11-29-rename-from-this-month_decisions.md): renaming or moving a line with history asks "From this month on" or "Every month", and the first splits the category.
 
 ## Changelog
 
 | Date | PR | Change |
 |---|---|---|
 | 2026-10-18 | #32 | Feature introduced. |
+| 2026-11-29 | staging | Renaming or moving a line an earlier month has asks "From this month on" or "Every month"; the first splits the category at that month. |

@@ -156,6 +156,134 @@ app.whenReady().then(async () => {
       db.close();
     }
 
+    /* ---- renaming from this month on splits the category at that month ---- */
+    {
+      const db = freshDb();
+      const accounts = b('repositories', 'accounts.js');
+      const joint = accounts.insertAccount(db, { name: 'Joint', kind: 'joint', owner_member_id: null, sort_order: 0, color: null });
+      const sep = months.insertMonth(db, '2026-09');
+      const oct = months.insertMonth(db, '2026-10');
+      const nov = months.insertMonth(db, '2026-11');
+      const dec = months.insertMonth(db, '2026-12');
+      const travel = months.insertGroup(db, { name: 'Travel', kind: 'spend', sort_order: 0, collapsed: 0 });
+      const line = (m, name) => months.addItemByName(db, { monthId: m, groupId: travel, name, planned_cents: 20000, bank_account_id: joint });
+      const entry = (it, day) => months.insertActualEntry(db, { budget_item_id: it, spent_on: day, amount_cents: 1500, name: 'Ferry', note: null });
+      const sepTrip = line(sep, 'Lakeside');
+      const octTrip = line(oct, 'Lakeside');
+      const novTrip = line(nov, 'Lakeside');
+      const decTrip = line(dec, 'Lakeside');
+      const novHotel = line(nov, 'Hotel');
+      entry(sepTrip, '2026-09-04');
+      entry(octTrip, '2026-10-06');
+      entry(novTrip, '2026-11-02');
+      entry(novTrip, '2026-11-09');
+      const old = months.getItemById(db, octTrip).category_id;
+      const hotel = months.getItemById(db, novHotel).category_id;
+      // One upload per month, each with a row categorised as the trip: imported
+      // for the past months, still staged for November and December.
+      const acct = joint;
+      [[1, sep, 'imported'], [2, oct, 'imported'], [3, nov, 'pending'], [4, dec, 'pending']].forEach(([id, m, status]) => {
+        db.prepare(`INSERT INTO import_batches (id, budget_month_id, status) VALUES (?, ?, ?)`).run(id, m, status);
+        db.prepare(`INSERT INTO import_files (id, batch_id, bank_account_id, filename, file_hash) VALUES (?, ?, ?, 'f.csv', ?)`).run(id, id, acct, 'h' + id);
+        db.prepare(
+          `INSERT INTO import_rows (id, file_id, row_index, raw, descriptor_raw, descriptor_clean, category_id, teaches) VALUES (?, ?, 0, '{}', 'FERRY', 'FERRY', ?, 1)`
+        ).run(id, id, old);
+      });
+      const rowCat = (id) => db.prepare(`SELECT category_id FROM import_rows WHERE id = ?`).get(id).category_id;
+      const totals = [sep, oct, nov, dec].map((m) => months.monthTotals(db, m));
+
+      // Whether the line has history before its month is what the question hangs on.
+      eq(categories.hasEarlierLine(db, old, nov), true, 'November has the trip in earlier months');
+      eq(categories.hasEarlierLine(db, old, sep), false, 'September has nothing before it');
+      eq(months.getItemById(db, novTrip).inEarlierMonths, true, 'the plan line read says so');
+      eq(months.getItemById(db, sepTrip).inEarlierMonths, false, 'and says so when there is none');
+
+      // A clash refuses the split as it refuses an every-month rename, and leaves no trace.
+      const catCount = () => db.prepare(`SELECT COUNT(*) n FROM categories`).get().n;
+      const before = catCount();
+      throws(() => months.updateItem(db, novTrip, { name: ' hotel', scope: 'fromMonth' }), 'merge the categories in Settings', 'split onto a taken name refused');
+      eq(catCount(), before, 'the refused split made no category');
+      eq(months.getItemById(db, novTrip).category_id, old, 'and moved no line');
+
+      months.updateItem(db, novTrip, { name: 'Harbour Tickets', scope: 'fromMonth' });
+      eq(shape(months, db, sep), [['Travel', ['Lakeside']]], 'September keeps the old name');
+      eq(shape(months, db, oct), [['Travel', ['Lakeside']]], 'October keeps the old name');
+      eq(shape(months, db, nov), [['Travel', ['Harbour Tickets', 'Hotel']]], 'November reads the new name');
+      eq(shape(months, db, dec), [['Travel', ['Harbour Tickets']]], 'and so does December');
+      const fresh = months.getItemById(db, novTrip).category_id;
+      assert(fresh !== old, 'November now has a category of its own');
+      eq(months.getItemById(db, decTrip).category_id, fresh, 'December follows November');
+      eq(months.getItemById(db, octTrip).category_id, old, 'October stays on the old category');
+      const c = categories.getCategory(db, fresh);
+      const o = categories.getCategory(db, old);
+      eq([c.group_id, c.bank_account_id, c.archived], [travel, joint, 0], 'same group and default account, not archived');
+      eq([o.name, o.archived], ['Lakeside', 0], 'the old category keeps its name and stays usable');
+      eq(c.sort_order, o.sort_order + 1, 'the new category sits just after the old one');
+      assert(categories.getCategory(db, hotel).sort_order > c.sort_order, 'and the categories after it make room');
+      eq(months.getItemById(db, novTrip).actuals.length, 2, 'November\'s entries stay on its line');
+      eq(months.getItemById(db, octTrip).actuals.length, 1, 'October\'s entries are untouched');
+      eq([1, 2, 3, 4].map(rowCat), [old, old, fresh, fresh], 'upload rows from November on follow, earlier ones stay');
+      eq([sep, oct, nov, dec].map((m) => months.monthTotals(db, m)), totals, 'no month\'s totals moved');
+      eq(months.getItemById(db, novTrip).inEarlierMonths, false, 'the new category has no history before November');
+      eq(db.pragma('foreign_key_check'), [], 'no dangling references');
+
+      // With nothing earlier to keep, "from this month on" is every month: no split.
+      const count = catCount();
+      months.updateItem(db, sepTrip, { name: 'Lakeside Weekend', scope: 'fromMonth' });
+      eq(catCount(), count, 'renaming the first month of a category does not split it');
+      eq(shape(months, db, oct), [['Travel', ['Lakeside Weekend']]], 'it renames every month of it');
+      // A change of case or spacing only is the same name, so it is not split either.
+      months.updateItem(db, octTrip, { name: 'lakeside weekend', scope: 'fromMonth' });
+      eq([catCount(), months.getItemById(db, sepTrip).name], [count, 'lakeside weekend'], 'a recase renames every month');
+      db.close();
+    }
+
+    /* ---- moving from this month on splits the category into the new group ---- */
+    {
+      const db = freshDb();
+      const sep = months.insertMonth(db, '2026-09');
+      const oct = months.insertMonth(db, '2026-10');
+      const nov = months.insertMonth(db, '2026-11');
+      const travel = months.insertGroup(db, { name: 'Travel', kind: 'spend', sort_order: 0, collapsed: 0 });
+      const fun = months.insertGroup(db, { name: 'Fun', kind: 'spend', sort_order: 1, collapsed: 0 });
+      months.addItemByName(db, { monthId: sep, groupId: travel, name: 'Lakeside' });
+      const octTrip = months.addItemByName(db, { monthId: oct, groupId: travel, name: 'Lakeside' });
+      months.addItemByName(db, { monthId: oct, groupId: fun, name: 'Cinema' });
+      months.addItemByName(db, { monthId: nov, groupId: fun, name: 'Cinema' });
+      const novTrip = months.addItemByName(db, { monthId: nov, groupId: travel, name: 'Lakeside' });
+      const old = months.getItemById(db, octTrip).category_id;
+
+      months.moveItem(db, octTrip, fun, null, 'fromMonth');
+      eq(shape(months, db, sep), [['Travel', ['Lakeside']], ['Fun', []]], 'September keeps it in Travel');
+      eq(shape(months, db, oct), [['Travel', []], ['Fun', ['Cinema', 'Lakeside']]], 'October has it in Fun');
+      eq(shape(months, db, nov), [['Travel', []], ['Fun', ['Cinema', 'Lakeside']]], 'and so does November, at the end');
+      const fresh = months.getItemById(db, octTrip).category_id;
+      assert(fresh !== old, 'a new category');
+      eq(categories.getCategory(db, fresh).group_id, fun, 'in Fun');
+      eq(categories.getCategory(db, old).group_id, travel, 'the old one stays in Travel');
+      eq(months.getItemById(db, novTrip).category_id, fresh, 'November follows October');
+
+      // The destination already has that name: refused, as an every-month move is.
+      months.addItemByName(db, { monthId: sep, groupId: travel, name: 'Rent' });
+      const novRent = months.addItemByName(db, { monthId: nov, groupId: travel, name: 'Rent' });
+      months.addItemByName(db, { monthId: sep, groupId: fun, name: 'rent' });
+      const catCount = () => db.prepare(`SELECT COUNT(*) n FROM categories`).get().n;
+      const before = catCount();
+      throws(() => months.moveItem(db, novRent, fun, null, 'fromMonth'), 'merge the categories in Settings', 'split move onto a taken name refused');
+      eq(shape(months, db, nov), [['Travel', ['Rent']], ['Fun', ['Cinema', 'Lakeside']]], 'the refused move changed nothing');
+      eq(catCount(), before, 'and made no category');
+
+      // With nothing earlier to keep it moves the category, as every month would.
+      const octBus = months.addItemByName(db, { monthId: oct, groupId: travel, name: 'Bus' });
+      const novBus = months.addItemByName(db, { monthId: nov, groupId: travel, name: 'Bus' });
+      const bus = months.getItemById(db, octBus).category_id;
+      months.moveItem(db, octBus, fun, null, 'fromMonth');
+      eq([months.getItemById(db, octBus).category_id, months.getItemById(db, novBus).category_id], [bus, bus], 'no split without history');
+      eq(categories.getCategory(db, bus).group_id, fun, 'the category itself moved');
+      eq(db.pragma('foreign_key_check'), [], 'no dangling references');
+      db.close();
+    }
+
     /* ---- deleting a line; the category goes once nothing refers to it ---- */
     {
       const db = freshDb();
@@ -547,5 +675,23 @@ async function ipcChecks() {
   eq(snap.prepare(`SELECT COUNT(*) AS n FROM categories WHERE id = ?`).get(out).n, 1, 'the backup is from before the merge');
   snap.close();
   eq((await call('category:list')).data.map((c) => c.name), ['Groceries'], 'A is gone after the merge');
+
+  // item:update and item:move take a scope: 'fromMonth' splits, 'all' (the
+  // default) changes every month.
+  require(path.join(root, 'build', 'main', 'ipc', 'items.js')).registerItemIpc();
+  const nov = months.insertMonth(db, '2026-11');
+  const sepGroc = sepOut; // merged into Groceries above
+  const novGroc = months.addItemByName(db, { monthId: nov, groupId: bills, name: 'Groceries' });
+  const split = await call('item:update', { id: novGroc, patch: { name: 'Food shop', scope: 'fromMonth' } });
+  eq(split, { data: { ok: true } }, 'item:update with a scope succeeds');
+  eq([months.getItemById(db, sepGroc).name, months.getItemById(db, octGroc).name, months.getItemById(db, novGroc).name],
+    ['Groceries', 'Groceries', 'Food shop'], 'item:update fromMonth renames November only');
+  await call('item:update', { id: octGroc, patch: { name: 'Shopping' } });
+  eq([months.getItemById(db, sepGroc).name, months.getItemById(db, novGroc).name], ['Shopping', 'Food shop'],
+    'item:update without a scope renames every month of that category');
+  const home = months.insertGroup(db, { name: 'Home', kind: 'spend', sort_order: 2, collapsed: 0 });
+  await call('item:move', { id: octGroc, toGroupId: home, targetId: null, scope: 'fromMonth' });
+  eq([shape(months, db, sep)[0], shape(months, db, oct).find((g) => g[0] === 'Home')],
+    [['Bills', ['Shopping']], ['Home', ['Shopping']]], 'item:move fromMonth leaves September in Bills');
   mainDb.closeDb();
 }

@@ -248,6 +248,9 @@ export interface ItemRead {
   allocated: number; // dollars
   account: number | null; // bank_account id
   actuals: ActualRead[];
+  /** The category has a plan line in an earlier month, so a rename or a move
+   *  asks whether to change those months too. */
+  inEarlierMonths: boolean;
 }
 
 export interface GroupRead {

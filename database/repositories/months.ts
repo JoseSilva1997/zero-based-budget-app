@@ -48,6 +48,9 @@ import {
   assertNameFree,
   pruneCategory,
   pruneGroup,
+  hasEarlierLine,
+  splitCategory,
+  type ChangeScope,
 } from './categories';
 
 /* ---------- inserts ------------------------------------------------------ */
@@ -343,27 +346,42 @@ export function deleteGroup(db: Database.Database, id: number, monthId: number):
 }
 
 /**
- * Patches a plan line. 'name' renames its category, so it applies to every
- * month, past ones included. 'bank_account_id' is this month's, and also
- * becomes the category's default, so the next new line starts on it.
+ * Patches a plan line. 'name' renames its category: in every month, past ones
+ * included, unless 'scope' is 'fromMonth' and an earlier month has the
+ * category. Then the category is split at this line's month, and only this
+ * month and later ones take the new name. A change of case or spacing only is
+ * the same name, so it renames every month. 'bank_account_id' is this
+ * month's, and also becomes the category's default, so the next new line
+ * starts on it.
  */
 export function updateItem(
   db: Database.Database,
   id: number,
   fields: Partial<Pick<BudgetItem, 'planned_cents' | 'bank_account_id' | 'sort_order'>> & {
     name?: string;
+    scope?: ChangeScope;
   }
 ): void {
-  const { name, ...line } = fields;
+  const { name, scope = 'all', ...line } = fields;
   const tx = db.transaction(() => {
-    const row = db.prepare(`SELECT category_id FROM budget_items WHERE id = ?`).get(id) as
-      | { category_id: number }
-      | undefined;
-    if (row && name !== undefined) renameCategory(db, row.category_id, name);
-    if (row && line.bank_account_id !== undefined) {
+    const row = db
+      .prepare(`SELECT category_id, budget_month_id FROM budget_items WHERE id = ?`)
+      .get(id) as { category_id: number; budget_month_id: number } | undefined;
+    if (!row) return;
+    let categoryId = row.category_id;
+    if (name !== undefined) {
+      const category = getCategory(db, categoryId) as Category;
+      const split =
+        scope === 'fromMonth' &&
+        normalizeName(name) !== normalizeName(category.name) &&
+        hasEarlierLine(db, categoryId, row.budget_month_id);
+      if (split) categoryId = splitCategory(db, categoryId, row.budget_month_id, { name });
+      else renameCategory(db, categoryId, name);
+    }
+    if (line.bank_account_id !== undefined) {
       db.prepare(`UPDATE categories SET bank_account_id = ? WHERE id = ?`).run(
         line.bank_account_id,
-        row.category_id
+        categoryId
       );
     }
     patchById(db, 'budget_items', id, line);
@@ -486,12 +504,18 @@ export function reorderItems(
  * sort_order rewritten: the destination so the item lands where the drop-line
  * promised, the source so it stays dense and a later insert cannot land in the
  * gap the move left behind. In other months the line goes to the end.
+ *
+ * With 'scope' 'fromMonth' and an earlier month that has the category, only
+ * this month and later ones move: the category is split at this month into a
+ * new one in the destination group (splitCategory), and earlier months keep
+ * the old one where it was.
  */
 export function moveItem(
   db: Database.Database,
   id: number,
   toGroupId: number,
-  targetId: number | null
+  targetId: number | null,
+  scope: ChangeScope = 'all'
 ): void {
   const tx = db.transaction(() => {
     const item = db
@@ -519,18 +543,32 @@ export function moveItem(
     }
     const category = getCategory(db, item.category_id) as Category;
     assertNameFree(db, toGroupId, category.name, category.id);
+    const split = scope === 'fromMonth' && hasEarlierLine(db, item.category_id, item.month_id);
 
-    // In every other month the line joins the end of the destination group.
+    // In every other month that moves, the line joins the end of the
+    // destination group: every month, or with a split this one's later months.
     const others = db
-      .prepare(`SELECT id, budget_month_id FROM budget_items WHERE category_id = ? AND id <> ?`)
-      .all(item.category_id, id) as Array<{ id: number; budget_month_id: number }>;
+      .prepare(
+        `SELECT it.id, it.budget_month_id FROM budget_items it
+           JOIN budget_months m ON m.id = it.budget_month_id
+          WHERE it.category_id = @cat AND it.id <> @id
+            AND (@split = 0 OR m.month > (SELECT month FROM budget_months WHERE id = @month))`
+      )
+      .all({ cat: item.category_id, id, split: split ? 1 : 0, month: item.month_id }) as Array<{
+      id: number;
+      budget_month_id: number;
+    }>;
     const tail = others.map((o) => ({ id: o.id, at: nextItemSort(db, o.budget_month_id, toGroupId) }));
 
-    db.prepare(`UPDATE categories SET group_id = ?, sort_order = ? WHERE id = ?`).run(
-      toGroupId,
-      nextCategorySort(db, toGroupId),
-      item.category_id
-    );
+    if (split) {
+      splitCategory(db, item.category_id, item.month_id, { groupId: toGroupId });
+    } else {
+      db.prepare(`UPDATE categories SET group_id = ?, sort_order = ? WHERE id = ?`).run(
+        toGroupId,
+        nextCategorySort(db, toGroupId),
+        item.category_id
+      );
+    }
     const setSort = db.prepare(`UPDATE budget_items SET sort_order = ? WHERE id = ?`);
     for (const t of tail) setSort.run(t.at, t.id);
     // The source group may now have no category at all: then it goes.
@@ -726,6 +764,7 @@ function toItemRead(db: Database.Database, it: PlanLine): ItemRead {
     allocated: centsToDollars(it.planned_cents),
     account: it.bank_account_id,
     actuals: listActuals(db, it.id).map((a) => toActualRead(db, a)),
+    inEarlierMonths: hasEarlierLine(db, it.category_id, it.budget_month_id),
   };
 }
 

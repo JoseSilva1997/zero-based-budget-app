@@ -1,7 +1,10 @@
 /* ============================================================
    IPC: item mutations. An item is a month's plan line for a category.
    'item:add' returns the new row; the rest are optimistic. 'item:update' folds
-   rename (of the category, so every month), set-allocated, and set-account.
+   rename, set-allocated, and set-account. A rename and 'item:move' change the
+   category: in every month ('scope' 'all', the default), or from the line's
+   month on ('fromMonth'), which splits the category when earlier months have
+   it, so those keep the old name and group.
    ============================================================ */
 import { ipcMain } from 'electron';
 import { getDb } from '../db';
@@ -16,11 +19,13 @@ import {
   getItemById,
   moveItem,
 } from '../../database/repositories/months';
+import type { ChangeScope } from '../../database/repositories/categories';
 
 interface ItemPatch {
   name?: string;
   allocated?: number; // dollars
   account?: number | null; // bank_account id
+  scope?: ChangeScope; // of a rename
 }
 
 export function registerItemIpc(): void {
@@ -66,6 +71,7 @@ export function registerItemIpc(): void {
     guardAsync(async () => {
       const f: Record<string, unknown> = {};
       if (p.patch.name !== undefined) f.name = p.patch.name;
+      if (p.patch.scope === 'fromMonth') f.scope = 'fromMonth';
       if (p.patch.allocated !== undefined) f.planned_cents = dollarsToCents(p.patch.allocated);
       if (p.patch.account !== undefined) f.bank_account_id = p.patch.account ?? null;
       updateItem(getDb(), p.id, f);
@@ -91,9 +97,9 @@ export function registerItemIpc(): void {
      sort_order rewrite in BOTH groups have to land together or not at all. */
   ipcMain.handle(
     'item:move',
-    (_e, p: { id: number; toGroupId: number; targetId?: number | null }) =>
+    (_e, p: { id: number; toGroupId: number; targetId?: number | null; scope?: ChangeScope }) =>
       guardAsync(async () => {
-        moveItem(getDb(), p.id, p.toGroupId, p.targetId ?? null);
+        moveItem(getDb(), p.id, p.toGroupId, p.targetId ?? null, p.scope === 'fromMonth' ? 'fromMonth' : 'all');
         return { ok: true };
       })
   );

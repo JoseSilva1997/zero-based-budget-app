@@ -12,7 +12,7 @@ New to the codebase? Read the **feature** docs first; they explain a whole featu
 
 | Feature | Doc | Changes |
 |---|---|---|
-| Categories | [categories](features/categories_feature.md) | #32 |
+| Categories | [categories](features/categories_feature.md) | #32, rename from this month |
 | Dashboard | [dashboard](features/dashboard_feature.md) | cards, swap, titles, spending by group, savings choices |
 | Upload transactions | [upload-transactions](features/upload-transactions_feature.md) | #32, #33, #37, #47, refunds |
 
@@ -28,6 +28,7 @@ New to the codebase? Read the **feature** docs first; they explain a whole featu
 | 2026-10-31 | Dashboard card titles | Dashboard | [decisions](key-decisions/2026-10-31-dashboard-card-titles_decisions.md) |
 | 2026-10-31 | Dashboard spending by group | Dashboard | [decisions](key-decisions/2026-10-31-dashboard-spending-by-group_decisions.md) |
 | 2026-10-31 | Dashboard savings choices | Dashboard | [decisions](key-decisions/2026-10-31-dashboard-savings-choices_decisions.md) |
+| 2026-11-29 | Rename or move a line from this month on | Categories | [decisions](key-decisions/2026-11-29-rename-from-this-month_decisions.md) |
 
 ### Pull requests (until 2026-10-30)
 

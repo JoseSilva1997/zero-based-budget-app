@@ -3,7 +3,7 @@
    reorder, delete-this-month-only, and the New Month flow.
    ============================================================ */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnchoredMenu, ConfirmDialog, DayField, DiffPill, FieldChip, Icons, MiniBar, Modal, MoneyInput, TextInline } from './ui/index.js';
+import { AnchoredMenu, ChoiceDialog, ConfirmDialog, DayField, DiffPill, FieldChip, Icons, MiniBar, Modal, MoneyInput, TextInline } from './ui/index.js';
 import { actualDay, cx, evalMoney, fmt, groupActual, groupAllocated, isExpr, itemActual, makeActualDate, monthLabel, nextEntryDay, nextMonthId, normalizeItemName, refundOfNote, returnsNote, round2 } from './lib/index.js';
 import { useStore } from './store.jsx';
 import { AccountSelect } from './Accounts.jsx';
@@ -116,10 +116,17 @@ function useBudgetDrag(month, dispatch) {
    Both ways in, the row's Move menu and a cross-group drag, come through here
    so they cannot report differently or lose the way back. Undo needs the item
    that FOLLOWED the moved one, because that is what restores its old slot
-   rather than merely its old group. */
+   rather than merely its old group.
+
+   A line whose category is in earlier months asks first whether those move
+   too ("Every month") or keep it where it was ("From this month on", which
+   splits the category). Returns the move function and the question, which
+   the card renders. A split has no Undo: moving back would meet the old
+   category in its group, and joining the two again is a merge. */
 function useMoveItem(month, dispatch, groups) {
   const { toast } = useStore();
-  return async (itemId, toGroupId, targetId = null, opts = {}) => {
+  const [ask, setAsk] = useState(null);
+  const run = async ({ itemId, toGroupId, targetId, opts }, scope) => {
     const from = groups.find((g) => g.items.some((it) => it.id === itemId));
     const to = groups.find((g) => g.id === toGroupId);
     if (!from || !to || from.id === toGroupId) return;
@@ -127,9 +134,10 @@ function useMoveItem(month, dispatch, groups) {
     const name = from.items[idx].name;
     const backTo = from.id;
     const backBefore = idx + 1 < from.items.length ? from.items[idx + 1].id : null;
-    const { ok } = await dispatch({ type: "moveItem", month, itemId, toGroupId, targetId });
+    const { ok } = await dispatch({ type: "moveItem", month, itemId, toGroupId, targetId, scope });
     if (!ok) return; // the failure has already been reported as an error toast
-    toast(`Moved "${name}" to ${to.name}.`, "success", {
+    if (scope === "fromMonth") toast(`Moved "${name}" to ${to.name} from this month on.`, "success");
+    else toast(`Moved "${name}" to ${to.name}.`, "success", {
       label: "Undo",
       onAct: () => dispatch({ type: "moveItem", month, itemId, toGroupId: backTo, targetId: backBefore }),
     });
@@ -140,11 +148,29 @@ function useMoveItem(month, dispatch, groups) {
     // drag never yanks focus somewhere the pointer didn't put it.
     if (opts.restoreFocus) requestAnimationFrame(() => focusAllocated(itemId, toGroupId));
   };
+  const move = (itemId, toGroupId, targetId = null, opts = {}) => {
+    const from = groups.find((g) => g.items.some((it) => it.id === itemId));
+    const to = groups.find((g) => g.id === toGroupId);
+    if (!from || !to || from.id === toGroupId) return;
+    const item = from.items.find((it) => it.id === itemId);
+    const req = { itemId, toGroupId, targetId, opts };
+    if (item.inEarlierMonths) setAsk({ ...req, name: item.name, fromName: from.name, toName: to.name });
+    else run(req);
+  };
+  const answer = (scope) => { setAsk(null); run(ask, scope); };
+  const question = ask && (
+    <ChoiceDialog title={`Move to ${ask.toName} in every month?`} onClose={() => setAsk(null)}
+      secondary={{ label: "Every month", onPick: () => answer("all") }}
+      primary={{ label: "From this month on", onPick: () => answer("fromMonth") }}>
+      "{ask.name}" has history in earlier months. From this month on keeps it in {ask.fromName} there.
+    </ChoiceDialog>
+  );
+  return [move, question];
 }
 
 /* The group list the Move button opens, in the shared anchored menu
    (ui/overlays.jsx), which places it, dismisses it and gives focus back. */
-function MoveMenu({ anchorRef, groups, itemName, onPick, onClose }) {
+function MoveMenu({ anchorRef, groups, itemName, asks, onPick, onClose }) {
   return (
     <AnchoredMenu anchorRef={anchorRef} label={`Move ${itemName} to another group`} onClose={onClose}>
       {(close) => (
@@ -160,7 +186,7 @@ function MoveMenu({ anchorRef, groups, itemName, onPick, onClose }) {
             </button>
           ))}
           {/* The group belongs to the category, not to this month's line. */}
-          <div className="move-menu-note">Moves it in every month</div>
+          <div className="move-menu-note">{asks ? "Asks whether earlier months move too" : "Moves it in every month"}</div>
         </>
       )}
     </AnchoredMenu>
@@ -266,6 +292,11 @@ function ItemRow({ item, group, currency, dispatch, month, accounts, open, onTog
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [grabbed, setGrabbed] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
+  // A new name waiting on "From this month on" or "Every month", and the key
+  // that remounts the name field when the question is cancelled, so it shows
+  // the old name again (it only resyncs when the name itself changes).
+  const [renameAsk, setRenameAsk] = useState(null);
+  const [nameKey, setNameKey] = useState(0);
   const isDragging = !!drag.item && drag.item.id === item.id;
   const isDropTarget = !!drag.overItem && drag.overItem.groupId === group.id
     && drag.overItem.targetId === item.id && !isDragging;
@@ -278,6 +309,18 @@ function ItemRow({ item, group, currency, dispatch, month, accounts, open, onTog
   const actual = itemActual(item);
   const diff = round2(item.allocated - actual);
   const over = diff < -0.005;
+  // A line with no earlier month is renamed at once; so is a change of case
+  // or spacing, which is the same name. Otherwise the question decides.
+  const rename = (name) => {
+    if (name === item.name) return;
+    if (item.inEarlierMonths && normalizeItemName(name) !== normalizeItemName(item.name)) setRenameAsk(name);
+    else dispatch({ type: "renameItem", month, groupId: group.id, itemId: item.id, name });
+  };
+  const answerRename = (scope) => {
+    setRenameAsk(null);
+    dispatch({ type: "renameItem", month, groupId: group.id, itemId: item.id, name: renameAsk, scope });
+  };
+  const cancelRename = () => { setRenameAsk(null); setNameKey((k) => k + 1); };
   return (
     <div
       draggable={grabbed}
@@ -307,10 +350,11 @@ function ItemRow({ item, group, currency, dispatch, month, accounts, open, onTog
               it cannot ellipsis, so the full name has to be reachable some
               other way (hover here, or scroll inside the field). Its second
               line says what nothing on the row does: the name is the
-              category's, so a rename reaches every month. */}
-          <span title={`${item.name}\nRenaming it renames it in every month`} className="item-name-wrap">
-            <TextInline value={item.name} col="itemName" label="Item name" className="item-name-input"
-              onCommit={(v) => dispatch({ type: "renameItem", month, groupId: group.id, itemId: item.id, name: v })} />
+              category's, so a rename reaches every month, or asks first
+              when earlier months have it. */}
+          <span title={`${item.name}\n${item.inEarlierMonths ? "Renaming it asks whether earlier months change too" : "Renaming it renames it in every month"}`} className="item-name-wrap">
+            <TextInline key={nameKey} value={item.name} col="itemName" label="Item name" className="item-name-input"
+              onCommit={rename} />
           </span>
           <div className="item-acct-cell">
             <AccountSelect value={item.account} accounts={accounts} label={`Funding account for ${item.name}`} onChange={(a) => dispatch({ type: "setItemAccount", month, groupId: group.id, itemId: item.id, account: a })} />
@@ -349,10 +393,11 @@ function ItemRow({ item, group, currency, dispatch, month, accounts, open, onTog
             aria-label={otherGroups.length === 0
               ? `Move ${item.name} to another group. Unavailable: no other group in this month.`
               : `Move ${item.name} to another group`}
-            title={otherGroups.length === 0 ? "No other group to move this item to" : "Move to another group, in every month"}
+            title={otherGroups.length === 0 ? "No other group to move this item to"
+              : item.inEarlierMonths ? "Move to another group" : "Move to another group, in every month"}
             onClick={() => setMoveOpen((o) => !o)}><Icons.move size={15} /></button>
           {moveOpen && (
-            <MoveMenu anchorRef={moveBtnRef} groups={otherGroups} itemName={item.name}
+            <MoveMenu anchorRef={moveBtnRef} groups={otherGroups} itemName={item.name} asks={item.inEarlierMonths}
               onPick={(toGroupId) => onMoveToGroup(toGroupId)}
               onClose={closeMoveMenu} />
           )}
@@ -360,6 +405,13 @@ function ItemRow({ item, group, currency, dispatch, month, accounts, open, onTog
       </div>
       </div>
       {open && <EntriesDrawer item={item} group={group} currency={currency} dispatch={dispatch} month={month} />}
+      {renameAsk !== null && (
+        <ChoiceDialog title="Rename in every month?" onClose={cancelRename}
+          secondary={{ label: "Every month", onPick: () => answerRename("all") }}
+          primary={{ label: "From this month on", onPick: () => answerRename("fromMonth") }}>
+          "{item.name}" has history in earlier months. From this month on keeps that name there.
+        </ChoiceDialog>
+      )}
       {confirmDelete && (
         <ConfirmDialog title={`Delete "${item.name}"?`} width={440}
           confirmLabel="Delete item" icon={<Icons.trash size={15} />}
@@ -466,7 +518,7 @@ function GroupCard({ group, groups, currency, dispatch, month, accounts, drag })
   const [confirmDelete, setConfirmDelete] = useState(false);
   const cardRef = useRef(null);
   const isDragging = drag.group === group.id;
-  const moveItemToGroup = useMoveItem(month, dispatch, groups);
+  const [moveItemToGroup, moveQuestion] = useMoveItem(month, dispatch, groups);
   // A group takes its items and their spending with it - count both so the
   // confirm can say exactly what is about to go.
   const itemCount = group.items.length;
@@ -602,6 +654,7 @@ function GroupCard({ group, groups, currency, dispatch, month, accounts, drag })
           )}
         </div>
       )}
+      {moveQuestion}
       {confirmDelete && (
         <ConfirmDialog title={`Delete "${group.name}"?`}
           confirmLabel="Delete group" icon={<Icons.trash size={15} />}

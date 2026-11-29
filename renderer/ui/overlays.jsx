@@ -59,6 +59,26 @@ function ConfirmDialog({ title, children, confirmLabel, onConfirm, onClose, busy
   );
 }
 
+/* ---- a question with two answers ----------------------------------------
+   For a change that can be made two ways, neither of them destructive: which
+   months a rename or a move of a budget line reaches. Cancel is first and
+   takes focus, as in ConfirmDialog, so a stray Enter changes nothing; then
+   the other answer as a secondary button; then 'primary', the one the
+   question recommends, as the filled one at the end of the row. */
+function ChoiceDialog({ title, children, primary, secondary, onClose, width = 460 }) {
+  return (
+    <Modal onClose={onClose} width={width}>
+      <h3>{title}</h3>
+      <p>{children}</p>
+      <div className="dialog-actions">
+        <button className="btn btn-ghost" data-autofocus onClick={onClose}>Cancel</button>
+        <button className="btn" onClick={secondary.onPick}>{secondary.label}</button>
+        <button className="btn btn-primary" onClick={primary.onPick}>{primary.label}</button>
+      </div>
+    </Modal>
+  );
+}
+
 /* ---- the sheet ----------------------------------------------------------
    The third overlay shape: a centred surface capped at 1120px, holding a
    screen's worth of work rather than a question. The Wallet and the upload
@@ -171,4 +191,4 @@ function AnchoredMenu({ anchorRef, label, onClose, className, children }) {
   );
 }
 
-export { Modal, ConfirmDialog, Sheet, AnchoredMenu };
+export { Modal, ConfirmDialog, ChoiceDialog, Sheet, AnchoredMenu };

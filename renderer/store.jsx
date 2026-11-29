@@ -316,8 +316,11 @@ export function StoreProvider({ children }) {
           case "setItemAccount":
             await api.itemUpdate(Number(A.itemId), { account: idify(A.account) });
             return refreshMonth(mk);
+          // 'scope' is what the line's rename question answered: "all" or
+          // "fromMonth", which gives this month on a new category. Either way
+          // the month is re-read, so the line shows the category it now has.
           case "renameItem":
-            await api.itemUpdate(Number(A.itemId), { name: A.name });
+            await api.itemUpdate(Number(A.itemId), A.scope ? { name: A.name, scope: A.scope } : { name: A.name });
             return refreshMonth(mk);
 
           case "renameGroup":
@@ -396,7 +399,8 @@ export function StoreProvider({ children }) {
             await api.itemMove(
               Number(A.itemId),
               Number(A.toGroupId),
-              A.targetId == null ? null : Number(A.targetId)
+              A.targetId == null ? null : Number(A.targetId),
+              A.scope
             );
             return refreshMonth(mk);
 

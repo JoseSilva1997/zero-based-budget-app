@@ -113,13 +113,14 @@ const api = {
   ) => invoke<ItemRead>('item:add', { monthId, groupId, ...fields }),
   itemUpdate: (
     id: number,
-    patch: { name?: string; allocated?: number; account?: number | null }
+    patch: { name?: string; allocated?: number; account?: number | null; scope?: 'all' | 'fromMonth' }
   ) => invoke<Ok>('item:update', { id, patch }),
   itemDelete: (id: number) => invoke<Ok>('item:delete', { id }),
   itemReorder: (groupId: number, id: number, targetId: number) =>
     invoke<Ok>('item:reorder', { groupId, id, targetId }),
-  itemMove: (id: number, toGroupId: number, targetId: number | null) =>
-    invoke<Ok>('item:move', { id, toGroupId, targetId }),
+  /* 'scope' as for a rename: 'fromMonth' leaves earlier months in the old group. */
+  itemMove: (id: number, toGroupId: number, targetId: number | null, scope?: 'all' | 'fromMonth') =>
+    invoke<Ok>('item:move', { id, toGroupId, targetId, scope }),
 
   /* ---------- categories ----------
      What an item is FOR, the same in every month. Merging is previewed first

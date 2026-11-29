@@ -68,7 +68,7 @@ const OWNED = {
   "object-row-meta": "ObjectRow", "object-row-figs": "ObjectRow",
   "object-row-figure": "ObjectRow", "object-row-figure-sub": "ObjectRow",
 
-  "modal-veil": "Modal", modal: "Modal", "dialog-actions": "ConfirmDialog",
+  "modal-veil": "Modal", modal: "Modal", "dialog-actions": "ConfirmDialog or ChoiceDialog",
   "sheet-veil": "Sheet", sheet: "Sheet", "sheet-head": "Sheet", "sheet-body": "Sheet", "sheet-close": "Sheet",
 
   "chart-card": "ChartCard", "chart-rule": "ChartCard", "chart-head": "ChartCard",
