@@ -150,6 +150,12 @@ window.__runTests = async () => {
     paints(beyond).join(' | '));
   check('beyond fills all start at the track edge', anchored(beyond));
   check('beyond fills nest', nested(beyond), widths(beyond).join(' | '));
+  // Rent is over its allocation here, and the bar still says nothing about
+  // items: the over-budget strip that used to sit under it was removed, and
+  // the overspend is read off the bar and the item's own row instead.
+  check('an item over budget draws no over-budget strip',
+    beyond.querySelectorAll('.bar-over').length === 0 && !beyond.textContent.includes('over budget'),
+    beyond.textContent);
 
   // Nothing at all: the invitation, and no regions to paint.
   const empty = mount(month(0, 0, 0));

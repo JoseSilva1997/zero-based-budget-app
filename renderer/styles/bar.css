@@ -166,19 +166,3 @@
    when the plan has outgrown the income. Plain weight and --muted, so the
    figure in front of it is the thing being read. */
 .bar-remainder-label { font-size: var(--text-12); font-weight: 400; color: var(--muted); }
-
-/* The over-budget strip. Once the gap closes this is the only coloured thing
-   left on the screen, which is the point; see the comment above it in
-   MonthBar.jsx. */
-.bar-over {
-  display: flex; align-items: center; gap: var(--space-4); margin-top: 14px;
-  padding: 11px 14px; border-radius: var(--radius-2xs);
-  background: var(--breach-soft); color: var(--breach-ink);
-  font-size: var(--text-13);
-}
-/* Everything in the strip holds its own width. The item list is the one part
-   that flexes, and therefore the one part that truncates. */
-.bar-over > svg, .bar-over strong, .bar-over-total { flex: none; }
-.bar-over strong { font-weight: 600; }
-.bar-over-items { opacity: 0.9; flex: 1 1 auto; }
-.bar-over-total { margin-left: auto; font-weight: 600; }

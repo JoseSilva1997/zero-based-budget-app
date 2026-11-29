@@ -9,9 +9,9 @@ import { useStore } from './store.jsx';
 import { AccountSelect } from './Accounts.jsx';
 
 /* ---- routing to an item's allocated field -------------------------------
-   The over-budget strip on the summary names offending items; naming them is
-   only half an answer, so it needs a way to send the user to the field that
-   fixes them. The id lives here, next to the markup that carries it. */
+   Moving an item to another group from its menu lands keyboard focus back on
+   its allocated field, so that field needs an id to be found by. The id
+   lives here, next to the markup that carries it. */
 const allocFieldId = (itemId) => `alloc-field-${itemId}`;
 const groupCardId = (groupId) => `group-card-${groupId}`;
 

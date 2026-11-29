@@ -17,23 +17,7 @@
    a warning wash: an empty vessel already reads as one that wants filling,
    and it leaves the page's loudest colour to the breach alone.
    ============================================================ */
-import { Icons } from './ui/index.js';
-import { barGeometry, barRegions, cx, fmt, monthActual, monthAllocated, monthIncome, monthUnallocated, overBudgetItems, round2 } from './lib/index.js';
-import { focusAllocated } from './MonthGroups.jsx';
-
-/* overBudgetItems reports names; routing to the row that fixes one needs its
-   id, so the reported rows are paired back to the tree by group and item name.
-   Two items with the same name in one group route to the first of them, which
-   is the right kind of wrong. */
-function withRowIds(mo, over) {
-  const byName = new Map();
-  mo.groups.forEach((g) => g.items.forEach((it) => {
-    const key = `${g.name}::${it.name}`;
-    if (!byName.has(key)) byName.set(key, { id: it.id, groupId: g.id });
-  }));
-  return over.map((o) => ({ ...o, ...(byName.get(`${o.group}::${o.item}`) || {}) }));
-}
-function sumOver(over) { return round2(over.reduce((a, o) => a + o.over, 0)); }
+import { barGeometry, barRegions, cx, fmt, monthActual, monthAllocated, monthIncome, monthUnallocated } from './lib/index.js';
 
 /* Hatch rather than a flat fill for both breaches, so colour is never the
    only signal. Same reasoning as MiniBar. */
@@ -79,7 +63,6 @@ const STACK = ["beyond", "overspent", "allocated", "spent"];
 function MonthBar({ mo, currency }) {
   const income = monthIncome(mo), alloc = monthAllocated(mo), actual = monthActual(mo);
   const unalloc = monthUnallocated(mo);
-  const over = withRowIds(mo, overBudgetItems(mo));
   const g = barGeometry(income, alloc, actual);
 
   if (g.empty) {
@@ -169,33 +152,6 @@ function MonthBar({ mo, currency }) {
           </span>
         </span>
       </div>
-
-      {over.length > 0 && (
-        /* The named items are links, not a read-out: being told which three
-           items are over and then having to go hunting for them is what makes
-           this the worst moment on the screen. Once the gap closes this strip
-           is the only coloured thing left, which is the point: for the 29 days
-           after payday it is the only part that wants action. */
-        <div className="bar-over">
-          <Icons.alert size={16} />
-          <strong>{over.length} item{over.length > 1 ? "s" : ""} over budget</strong>
-          <span className="bar-over-items truncate">
-            ·{" "}
-            {over.slice(0, 3).map((o, i) => (
-              <span key={`${o.id != null ? o.id : o.item}-${i}`}>
-                {i > 0 ? ", " : ""}
-                <button type="button" className="link-btn" onClick={() => focusAllocated(o.id, o.groupId)}
-                  title={`Go to ${o.item} in ${o.group}`}
-                  aria-label={`Go to ${o.item} in ${o.group}, ${fmt(currency, o.over)} over`}>
-                  {o.item}
-                </button>
-              </span>
-            ))}
-            {over.length > 3 ? "…" : ""}
-          </span>
-          <span className="num bar-over-total">{fmt(currency, sumOver(over))} over total</span>
-        </div>
-      )}
     </div>
   );
 }
