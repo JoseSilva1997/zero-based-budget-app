@@ -1,7 +1,8 @@
 /* ============================================================
    Upload transactions: the sheet's contents. .sheet, .sheet-head and
    .sheet-body are in overlays.css and drawn by Sheet (ui/overlays.jsx); this
-   is what the upload puts inside them - the drop zones, the review list and
+   is what the upload puts inside them - the drop zone, the "which account"
+   dialog, the review list and
    its label chips, the footer and the previous imports.
    ============================================================ */
 
@@ -19,18 +20,12 @@
 .upload-head-title { font-weight: 600; font-size: var(--text-16); }
 .upload-head-sub { font-size: var(--text-12); color: var(--muted); }
 
-/* ---- the upload step: one zone per account ------------------------------
-   Two across, because a household has a handful of accounts and each zone is
-   short; a single column of them would leave the sheet mostly empty. */
-.upload-zones {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: var(--space-6);
-}
-.upload-zone { padding: var(--space-6); display: flex; flex-direction: column; gap: var(--space-5); }
-.upload-zone-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-5); }
-.upload-zone-name { font-weight: 600; font-size: var(--text-15); }
-.upload-zone-bank { font-size: var(--text-12); color: var(--muted); flex: none; }
-.upload-zone-bank.is-unset { color: var(--faint); font-style: italic; }
+/* ---- the upload step: one box for every statement ------------------------
+   One card, the width of the sheet: the files in the upload and the ones
+   held for it as quiet lines, then the drop target under them. Which account
+   a file is for is asked at Review, not here, so the box names no account
+   of its own. */
+.upload-box { padding: var(--space-6); display: flex; flex-direction: column; gap: var(--space-5); }
 
 /* The drop target. Dashed, because it is a place to put something rather
    than a card that holds it, and it lifts its edge toward the accent while a
@@ -47,8 +42,9 @@
 .upload-drop.is-over { border-color: var(--accent); background: var(--wash-tray); color: var(--ink-2); }
 .upload-drop > svg { color: var(--faint); }
 
-/* The files already in a zone: one quiet line each, the row count in the
-   figure face, and the remove button at the end. */
+/* The files in the box: one quiet line each, the account it went to (or
+   "Not added yet" for one held until Review), the row count in the figure
+   face, and the remove button at the end. */
 .upload-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .upload-file {
   display: flex; align-items: center; gap: var(--space-3);
@@ -57,14 +53,35 @@
 .upload-file + .upload-file { border-top: 1px solid var(--rule-faint); }
 .upload-file-glyph { color: var(--faint); flex: none; }
 .upload-file-name { flex: 1; }
+.upload-file-account { font-size: var(--text-12); color: var(--muted); flex: none; max-width: 30%; }
+.upload-file.is-held .upload-file-account { color: var(--faint); font-style: italic; }
 .upload-file-rows { font-size: var(--text-12); color: var(--muted); flex: none; }
-.upload-zone-error { font-size: var(--text-13); }
+.upload-box-error { font-size: var(--text-13); }
 
-/* ---- setting a bank up, inside the zone ---------------------------------
-   Takes the drop target's place rather than opening over the sheet, so the
-   question sits under the account it is about. Inkwell like the target it
-   replaces, on a solid edge rather than a dashed one: this is a form now,
-   not a place to put something. */
+/* ---- which account each statement is for: the dialog at Review ---------
+   A line per held file: its name, then the account select at the right
+   under the reader's hand. A refusal, or the bank setup, opens under the
+   line it is about, so every answer sits with its file. */
+.upload-assign {
+  list-style: none; margin: 0 0 var(--space-2); padding: 0;
+  display: flex; flex-direction: column; max-height: 56vh; overflow-y: auto;
+}
+.upload-assign-line { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) 0; }
+.upload-assign-line + .upload-assign-line { border-top: 1px solid var(--rule-faint); }
+.upload-assign-head { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-13); color: var(--ink-2); }
+.upload-assign-head .upload-file-name { flex: 1; min-width: 0; }
+.upload-assign-account { flex: none; width: 210px; font-size: var(--text-13); }
+.upload-assign-error { font-size: var(--text-13); }
+.upload-assign-foot { display: flex; justify-content: flex-end; gap: var(--space-3); margin-top: 18px; }
+/* There is no app-wide disabled button; this one waits on every file
+   having an account, so it says so, as the footer below does. */
+.upload-assign-foot .btn:disabled { opacity: .4; pointer-events: none; }
+
+/* ---- setting a bank up, on its file's line --------------------------------
+   Opens under the file that needs it, inside the "which account" dialog,
+   rather than as another dialog, so the question sits with the statement it
+   is about. Inkwell, on a solid edge: a small form, not a place to put
+   something. */
 .upload-setup {
   display: flex; flex-direction: column; gap: var(--space-4);
   padding: var(--space-5) var(--space-6); border-radius: var(--radius-sm);

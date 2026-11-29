@@ -108,6 +108,20 @@ app.whenReady().then(async () => {
       db.close();
     }
 
+    /* ---- which account a statement is for, before it is sent ---- */
+    {
+      const { db, sep, joint, travel } = setup();
+      eq(imports.guessAccount(db, fixture('natwest')), null, 'no account has recorded a number yet, so no guess');
+      imports.addFile(db, { monthId: sep, accountId: joint, filename: 'sep.csv', text: fixture('natwest') });
+      eq(imports.guessAccount(db, fixture('natwest')), joint, 'once Joint has, its statement is guessed as Joint');
+      eq(imports.guessAccount(db, fixture('natwest').replace(/600000-11112222/g, '600000-33338338')), null, "another account's number is not");
+      eq(imports.guessAccount(db, fixture('lloyds')), null, 'nor a format no account is on');
+      const rev = banks.createBank(db, { name: 'Revolut', preset: 'revolut' });
+      banks.setAccountBank(db, travel, rev, 'Current');
+      eq(imports.guessAccount(db, fixture('revolut')), travel, 'a file that names no account: the one account on its format');
+      db.close();
+    }
+
     /* ---- a file with nothing in it for the account ---- */
     {
       const { db, sep, joint, travel } = setup();
@@ -720,6 +734,8 @@ async function ipcChecks() {
   eq([refused.code, refused.detail], ['needs_bank', { preset: 'natwest', products: null }], 'import:addFile says the account needs its bank');
   assert(refused.error.includes('Joint'), 'with copy naming the account');
 
+  eq(await data('import:guessAccount', { text: fixture('natwest') }), { accountId: null }, 'import:guessAccount with no account on the format');
+
   // Set the bank up, as the inline setup would, and retry.
   const bank = await data('bank:create', { name: 'NatWest', preset: 'natwest' });
   eq([bank.name, bank.preset], ['NatWest', 'natwest'], 'bank:create returns the bank');
@@ -727,6 +743,7 @@ async function ipcChecks() {
   eq((await data('bank:list')).map((k) => k.name), ['Joint NatWest'], 'bank:list and bank:rename');
   await data('account:setBank', { accountId: joint, bankId: bank.id, product: null });
   const file = await data('import:addFile', upload);
+  eq(await data('import:guessAccount', { text: fixture('natwest') }), { accountId: joint }, 'import:guessAccount once the account has its number');
   eq([file.filename, file.rowCount], ['sep.csv', 3], 'import:addFile adds the file');
   const dup = await call('import:addFile', upload);
   eq([dup.error, dup.code], ['That file is already in this upload.', undefined], 'an ordinary refusal has no code');

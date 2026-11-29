@@ -6,9 +6,13 @@
    way settings-categories-electron.cjs mounts its section. What it holds the
    sheet to:
 
-     - the upload step draws one drop zone per account, lists each zone's
-       files, sets an account's bank up inline when a statement needs one and
-       retries the file, and only lets you on to Review once a file is in;
+     - the upload step draws one drop zone for every statement, holds the
+       files dropped or chosen there (unsent) beside the ones already in the
+       upload, and at Review asks in one dialog which account each held file
+       is for, started on the backend's guess; it sends them in order, says
+       each refusal on its file's line, sets an account's bank up on that
+       line when a statement needs one and retries the file, and goes on to
+       Review once every file is in (straight there when none is held);
      - the review is one list with a separator per account, label chips
        coloured by severity, blocked rows sunk and inert, filter chips across
        every account, the rows outside the month folded away, and every
@@ -74,7 +78,7 @@ const server = {
     { id: 13, name: 'Fuel', groupId: 2, groupName: 'Car', inMonth: true },
     { id: 14, name: 'Gifts', groupId: 3, groupName: 'Other', inMonth: false },
   ],
-  calls: { added: [], removed: [], updates: [], bankCreate: [], setBank: [], confirm: [], discard: [], undo: [], getMonth: 0 },
+  calls: { guesses: [], added: [], removed: [], updates: [], bankCreate: [], setBank: [], confirm: [], discard: [], undo: [], getMonth: 0 },
 };
 
 /* A row as the review reads it, with the account it belongs to beside it. */
@@ -177,10 +181,17 @@ window.api = {
   },
   importHistory: async () => server.history.map((h) => ({ ...h })),
   banks: async () => server.banks.map((b) => ({ ...b })),
+  // The guess: "acct:N" at the start of a file's text names account N.
+  importGuessAccount: async (text) => {
+    server.calls.guesses.push(text);
+    const m = /^acct:(\\d+)/.exec(text);
+    return { accountId: m ? Number(m[1]) : null };
+  },
   // The preload resolves needs_bank rather than throwing; other refusals throw.
   importAddFile: async ({ accountId, filename, text }) => {
     server.calls.added.push({ accountId, filename, text });
     const acc = server.accounts.find((a) => a.id === accountId);
+    if (/other-account/.test(text)) throw new Error('This is the statement for ••1234, not ' + acc.name + '.');
     if (acc.bank_id == null) {
       const revolut = /revolut/.test(filename);
       return { status: 'needs_bank', message: 'Choose the bank for this account first.', preset: revolut ? 'revolut' : 'natwest', products: revolut ? ['Current', 'Savings'] : null };
@@ -252,8 +263,9 @@ const mount = async () => {
 };
 const toastText = () => (document.querySelector('[data-toast]') || {}).textContent || '';
 const text = () => document.body.textContent;
-const zones = () => [...document.querySelectorAll('[data-account-zone]')];
-const zone = (id) => document.querySelector('[data-account-zone="' + id + '"]');
+const box = () => document.querySelector('[data-upload-box]');
+const heldNames = () => (box() ? [...box().querySelectorAll('[data-held-file]')].map((l) => l.querySelector('.upload-file-name').textContent) : []);
+const dialog = () => document.querySelector('.modal[role="dialog"]');
 const byLabel = (label) => document.querySelector('[aria-label="' + label + '"]');
 const buttonNamed = (label) =>
   [...document.querySelectorAll('button')].find((b) => b.textContent.trim().toLowerCase().startsWith(label.toLowerCase()));
@@ -262,19 +274,34 @@ const press = async (el, name) => {
   if (el) el.click();
   await settle();
 };
-// Hands files to a zone's picker, the way choosing them in the dialog does.
 const setValue = async (el, value) => {
   const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
   el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
   await settle();
 };
-const choose = async (accountId, names) => {
-  const input = zone(accountId).querySelector('input[type="file"]');
+// A file as the tests hand it over: a name, or [name, text]. The fake
+// guess reads "acct:N" at the start of the text.
+const fileOf = (f) => {
+  const [n, body] = Array.isArray(f) ? f : [f, 'Date,Description,Value\\n'];
+  return new File([body], n, { type: 'text/csv' });
+};
+// Hands files to the box's picker, the way choosing them in the dialog does.
+const choose = async (files) => {
+  const input = box() && box().querySelector('input[type="file"]');
+  if (!input) return;
   const dt = new DataTransfer();
-  for (const n of names) dt.items.add(new File(['Date,Description,Value\\n'], n, { type: 'text/csv' }));
+  for (const f of files) dt.items.add(fileOf(f));
   input.files = dt.files;
   input.dispatchEvent(new Event('change', { bubbles: true }));
+  await settle();
+};
+// Drops files on the box.
+const drop = async (files) => {
+  const dt = new DataTransfer();
+  for (const f of files) dt.items.add(fileOf(f));
+  const target = box() && box().querySelector('.upload-drop');
+  if (target) target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
   await settle();
 };
 
@@ -375,77 +402,150 @@ function unitTests() {
   check('unit: nothing in, nothing out', empty.sections.length === 0 && empty.transfers.length === 0, JSON.stringify(empty));
 }
 
+// A step that throws ends the run as one failed check, so the checks before
+// it are still reported rather than lost behind the exception.
 window.__runTests = async () => {
+  try { await runSuite(); }
+  catch (err) { check('the suite runs to the end', false, err && err.stack ? err.stack : String(err)); }
+  return results;
+};
+
+async function runSuite() {
   unitTests();
 
-  /* ---- 1. one drop zone per account --------------------------------- */
+  /* ---- 1. one drop zone for every statement ------------------------- */
   await mount();
   check('the sheet is a dialog named for the upload', !!document.querySelector('[role="dialog"][aria-label="Upload transactions"]'), text());
-  check('one zone per account, in display order', zones().map((z) => z.getAttribute('data-account-zone')).join(',') === '1,2,3', zones().length + '');
-  check('a zone names its account and bank', zones()[0] && /Main/.test(zones()[0].textContent) && /Lloyds/.test(zones()[0].textContent), zones()[0] && zones()[0].textContent);
-  check('an account with no bank says so', zones()[1] && /No bank yet/.test(zones()[1].textContent), zones()[1] && zones()[1].textContent);
+  check('one drop zone, not one per account', document.querySelectorAll('[data-upload-box]').length === 1 && !document.querySelector('[data-account-zone]') && document.querySelectorAll('input[type="file"]').length === 1, document.querySelectorAll('[data-upload-box]').length + '');
+  check('it takes several files', box() && box().querySelector('input[type="file"][multiple]'), box() && box().innerHTML.slice(0, 300));
+  check('and invites them', box() && /Drop CSV statements here, or/.test(box().textContent) && /Choose files/.test(box().textContent), box() && box().textContent);
   check('Review waits for a file', buttonNamed('Review') && buttonNamed('Review').disabled, '');
-  check('each zone offers a file picker', zones().every((z) => z.querySelector('input[type="file"][multiple]')), '');
+  const target = () => box() && box().querySelector('.upload-drop');
+  if (target()) target().dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true }));
+  await settle();
+  check('a file held over the box lights it', target() && target().classList.contains('is-over'));
+  if (target()) target().dispatchEvent(new DragEvent('dragleave', { bubbles: true }));
+  await settle();
+  check('and it goes out when the file leaves', target() && !target().classList.contains('is-over'));
 
+  /* ---- held files: listed in the box, not sent yet ------------------ */
+  await choose([['main-oct.csv', 'acct:1'], 'joint-oct.csv']);
+  await drop([['travel-oct.csv', 'nothing to say']]);
+  check('chosen and dropped files are held in the box', heldNames().join() === 'main-oct.csv,joint-oct.csv,travel-oct.csv', heldNames().join());
+  check('nothing is sent while they are held', server.calls.added.length === 0 && server.calls.guesses.length === 0, JSON.stringify(server.calls));
+  check('Review is ready with a file held', buttonNamed('Review') && !buttonNamed('Review').disabled, '');
+  check('the foot says how many are waiting', /3 files to add/.test(text()), text().slice(0, 400));
+  await press(byLabel('Remove travel-oct.csv'), 'Remove travel-oct.csv');
+  check('removing a held file just lets it go', heldNames().join() === 'main-oct.csv,joint-oct.csv' && server.calls.removed.length === 0, heldNames().join());
 
-  /* ---- files in a zone ------------------------------------------------ */
-  await choose(1, ['lloyds-sep.csv']);
-  check('a chosen file is sent as text for its account', server.calls.added.length === 1 && server.calls.added[0].accountId === 1 && server.calls.added[0].filename === 'lloyds-sep.csv' && /Date,Description/.test(server.calls.added[0].text), JSON.stringify(server.calls.added));
-  check('the zone lists the file with its row count', /lloyds-sep\.csv/.test(zone(1).textContent) && /3 rows/.test(zone(1).textContent), zone(1).textContent);
-  await press(byLabel('Remove lloyds-sep.csv'), 'Remove lloyds-sep.csv');
-  check('removing a file goes through the bridge', server.calls.removed.length === 1, JSON.stringify(server.calls.removed));
-  check('and it leaves the zone', !/lloyds-sep\.csv/.test(zone(1).textContent), zone(1).textContent);
+  /* ---- 2. Review asks which account each is for, in one dialog ------ */
+  const line = (name) => dialog() && dialog().querySelector('[data-assign-file="' + name + '"]');
+  const accountSel = (name) => byLabel('Account for ' + name);
+  const addBtn = () => dialog() && [...dialog().querySelectorAll('button')].find((b) => /Add and review/.test(b.textContent));
+  const cancelBtn = () => dialog() && [...dialog().querySelectorAll('button')].find((b) => b.textContent.trim() === 'Cancel');
+  await press(buttonNamed('Review'), 'Review, with files held');
+  check('opens one dialog over the sheet', document.querySelectorAll('.modal[role="dialog"]').length === 1 && !document.querySelector('[data-review]'), text().slice(0, 300));
+  check('one line per held file', dialog() && [...dialog().querySelectorAll('[data-assign-file]')].map((l) => l.getAttribute('data-assign-file')).join() === 'main-oct.csv,joint-oct.csv', dialog() && dialog().textContent);
+  check('each file is read for a guess', server.calls.guesses.join('|') === 'acct:1|Date,Description,Value\\n', JSON.stringify(server.calls.guesses));
+  check('each line offers every account, in display order', accountSel('joint-oct.csv') && [...accountSel('joint-oct.csv').options].filter((o) => o.value).map((o) => o.textContent).join() === 'Main,Joint,Travel', accountSel('joint-oct.csv') && accountSel('joint-oct.csv').textContent);
+  check('a file that names its account starts on it', accountSel('main-oct.csv') && accountSel('main-oct.csv').value === '1', accountSel('main-oct.csv') && accountSel('main-oct.csv').value);
+  check('one with no clear answer starts empty', accountSel('joint-oct.csv') && accountSel('joint-oct.csv').value === '', accountSel('joint-oct.csv') && accountSel('joint-oct.csv').value);
+  check('and the dialog waits until every file has an account', addBtn() && addBtn().disabled);
+  // Escape belongs to the dialog while it is open, not the sheet behind it.
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await settle();
+  check('Escape closes the dialog and keeps the sheet', !dialog() && closed === 0 && !!box(), 'closed ' + closed);
+  check('keeping the held files, unsent', heldNames().join() === 'main-oct.csv,joint-oct.csv' && server.calls.added.length === 0, heldNames().join());
+  await press(buttonNamed('Review'), 'Review again');
+  await press(cancelBtn(), 'Cancel');
+  check('Cancel closes it the same way', !dialog() && heldNames().length === 2 && server.calls.added.length === 0);
 
-  /* ---- 2. an account with no bank is set up inline, then retried ------ */
-  await choose(2, ['joint-sep.csv']);
+  /* ---- a refusal is said on its file's line ------------------------- */
+  await press(byLabel('Remove main-oct.csv'), 'Remove main-oct.csv');
+  await press(byLabel('Remove joint-oct.csv'), 'Remove joint-oct.csv');
+  await choose([['someone-else.csv', 'acct:1 other-account']]);
+  await press(buttonNamed('Review'), 'Review, with the wrong statement');
+  await press(addBtn(), 'Add and review (the wrong statement)');
+  check('the refusal is on that file, in the backend words', line('someone-else.csv') && /This is the statement for ••1234, not Main\./.test(line('someone-else.csv').textContent), dialog() && dialog().textContent);
+  check('and the dialog stays open on it', !!dialog() && !document.querySelector('[data-review]'));
+  await press(cancelBtn(), 'Cancel the refused file');
+  check('cancelled, the refused file is still held', heldNames().join() === 'someone-else.csv', heldNames().join());
+  await press(byLabel('Remove someone-else.csv'), 'Remove someone-else.csv');
+  check('and can be let go', heldNames().length === 0 && buttonNamed('Review').disabled, heldNames().join());
+
+  /* ---- 3. needs_bank sets the bank up on the file's line, then retries */
+  server.calls.added = [];
+  await choose([['main-oct.csv', 'acct:1'], 'joint-sep.csv', 'revolut-jan.csv']);
+  await press(buttonNamed('Review'), 'Review, three files');
+  if (accountSel('joint-sep.csv')) await setValue(accountSel('joint-sep.csv'), '2');
+  check('one still without an account keeps the dialog waiting', addBtn() && addBtn().disabled);
+  if (accountSel('revolut-jan.csv')) await setValue(accountSel('revolut-jan.csv'), '3');
+  check('every file with an account, it can go', addBtn() && !addBtn().disabled);
+  await press(addBtn(), 'Add and review');
+  check('each file is sent for its account, in order', server.calls.added.map((a) => a.filename + ':' + a.accountId).join() === 'main-oct.csv:1,joint-sep.csv:2,revolut-jan.csv:3', JSON.stringify(server.calls.added.map((a) => [a.filename, a.accountId])));
+  check('a file that went in leaves the dialog', !!dialog() && !line('main-oct.csv'), dialog() && dialog().textContent);
   const bankSel = byLabel('Bank for Joint');
-  check('needs_bank opens a setup inside the zone, not a dialog', bankSel && zone(2).contains(bankSel) && !document.querySelector('.modal'), zone(2).textContent);
+  check("needs_bank opens the bank setup on that file's line", bankSel && line('joint-sep.csv').contains(bankSel), dialog() && dialog().textContent);
+  check('and on every file that needs one, at once', byLabel('Bank for Travel') && line('revolut-jan.csv').contains(byLabel('Bank for Travel')));
   check('no matching bank yet, so it offers a new one', bankSel && bankSel.value === 'new', bankSel && bankSel.value);
   check('the existing banks are offered too', bankSel && [...bankSel.options].some((o) => o.textContent === 'Lloyds'));
   const fmtSel = byLabel('Statement format for Joint');
   check('the format is pre-selected from the file', fmtSel && fmtSel.value === 'natwest', fmtSel && fmtSel.value);
-  const nameIn = byLabel('Name of the new bank');
+  const nameIn = line('joint-sep.csv') && line('joint-sep.csv').querySelector('[aria-label="Name of the new bank"]');
   check('the new bank is named after the format to start with', nameIn && nameIn.value === 'NatWest', nameIn && nameIn.value);
   check('no product to pick for NatWest', !byLabel('Revolut account for Joint'));
   if (nameIn) await setValue(nameIn, 'NatWest Joint');
-  await press(buttonNamed('Use this bank'), 'Use this bank');
+  const useBank = (name) => line(name) && [...line(name).querySelectorAll('button')].find((b) => /Use this bank/.test(b.textContent));
+  await press(useBank('joint-sep.csv'), 'Use this bank (Joint)');
   check('creates the named bank with the chosen format', JSON.stringify(server.calls.bankCreate) === '[["NatWest Joint","natwest"]]', JSON.stringify(server.calls.bankCreate));
   check('points the account at it', JSON.stringify(server.calls.setBank) === '[[2,2,null]]', JSON.stringify(server.calls.setBank));
   check('and sends the file again', server.calls.added.filter((a) => a.filename === 'joint-sep.csv').length === 2, JSON.stringify(server.calls.added.map((a) => a.filename)));
-  check('the file is in the zone and the setup is gone', /joint-sep\.csv/.test(zone(2).textContent) && !byLabel('Bank for Joint'), zone(2).textContent);
-  check('the zone names its new bank', /NatWest Joint/.test(zone(2).textContent), zone(2).textContent);
+  check('which then leaves the dialog', !line('joint-sep.csv') && !!dialog(), dialog() && dialog().textContent);
 
   // Revolut: the product is chosen as well.
-  await choose(3, ['revolut-jan.csv']);
   const prodSel = byLabel('Revolut account for Travel');
-  check('a Revolut file asks which of its products this account is', prodSel && ['Current', 'Savings'].every((p) => [...prodSel.options].some((o) => o.value === p)), zone(3).textContent);
+  check('a Revolut file asks which of its products this account is', prodSel && ['Current', 'Savings'].every((p) => [...prodSel.options].some((o) => o.value === p)), line('revolut-jan.csv') && line('revolut-jan.csv').textContent);
   check('with the format pre-selected as Revolut', byLabel('Statement format for Travel') && byLabel('Statement format for Travel').value === 'revolut');
   if (prodSel) await setValue(prodSel, 'Savings');
-  await press(buttonNamed('Use this bank'), 'Use this bank (Revolut)');
+  await press(useBank('revolut-jan.csv'), 'Use this bank (Revolut)');
   check('sets the product with the bank', JSON.stringify(server.calls.setBank[1]) === '[3,3,"Savings"]', JSON.stringify(server.calls.setBank));
-  check('and the Revolut file goes in', /revolut-jan\.csv/.test(zone(3).textContent), zone(3).textContent);
+  check('with nothing left, the dialog closes and the sheet goes to Review', !dialog() && !!document.querySelector('[data-review]') && !box(), text().slice(0, 300));
 
-  /* ---- refusals are said in the zone -------------------------------- */
-  await choose(1, ['main-oct.csv']);
-  await choose(1, ['main-oct.csv']);
-  check('a repeat file is refused in its own zone', /That file is already in this upload\./.test(zone(1).textContent) && !/already in this upload/.test(zone(2).textContent), zone(1).textContent);
-
-  /* ---- 3. the Review button ------------------------------------------ */
-  check('Review is ready once a file is in', buttonNamed('Review') && !buttonNamed('Review').disabled, '');
-  await press(buttonNamed('Review'), 'Review');
-  check('Review moves to the review step', !!document.querySelector('[data-review]') && zones().length === 0, text().slice(0, 300));
-  check('Back to files returns to the zones', !!buttonNamed('Back to files'));
+  /* ---- 4. back to files: the batch is in the box, with its accounts -- */
+  check('Back to files returns to the box', !!buttonNamed('Back to files'));
   await press(buttonNamed('Back to files'), 'Back to files');
-  check('and the zones are back with their files', zones().length === 3 && /joint-sep/.test(zone(2).textContent), text().slice(0, 300));
+  const batchLine = (name) => box() && [...box().querySelectorAll('[data-batch-file]')].find((l) => l.textContent.includes(name));
+  check('the files in the upload are listed in the box', box() && box().querySelectorAll('[data-batch-file]').length === 3 && heldNames().length === 0, box() && box().textContent);
+  check('each with its account and row count', batchLine('main-oct.csv') && /Main/.test(batchLine('main-oct.csv').textContent) && /3 rows/.test(batchLine('main-oct.csv').textContent)
+    && batchLine('joint-sep.csv') && /Joint/.test(batchLine('joint-sep.csv').textContent)
+    && batchLine('revolut-jan.csv') && /Travel/.test(batchLine('revolut-jan.csv').textContent), box() && box().textContent);
+  check('the foot counts them as ready', /3 files ready to review/.test(text()), text().slice(0, 400));
+  await press(byLabel('Remove revolut-jan.csv'), 'Remove revolut-jan.csv');
+  check('removing one goes through the bridge', server.calls.removed.length === 1 && !batchLine('revolut-jan.csv'), JSON.stringify(server.calls.removed));
 
-  /* ---- 4. a pending upload with rows reopens on Review --------------- */
+  // A file already in the upload is refused on its line.
+  await choose([['main-oct.csv', 'acct:1']]);
+  check('a held file sits beside the batch', heldNames().join() === 'main-oct.csv' && box() && box().querySelectorAll('[data-batch-file]').length === 2, box() && box().textContent);
+  await press(buttonNamed('Review'), 'Review, a repeat');
+  await press(addBtn(), 'Add and review (a repeat)');
+  check('a repeat file is refused on its own line', line('main-oct.csv') && /That file is already in this upload\./.test(line('main-oct.csv').textContent), dialog() && dialog().textContent);
+  await press(cancelBtn(), 'Cancel the repeat');
+  await press(box() && box().querySelector('[data-held-file] button'), 'Remove the held repeat');
+
+  /* ---- 5. Review with only the batch goes straight there ------------- */
+  const guessesBefore = server.calls.guesses.length;
+  check('Review is ready with only the batch', buttonNamed('Review') && !buttonNamed('Review').disabled);
+  await press(buttonNamed('Review'), 'Review, nothing held');
+  check('no dialog, straight to the review', !dialog() && !!document.querySelector('[data-review]') && server.calls.guesses.length === guessesBefore, text().slice(0, 300));
+
+  /* ---- 6. a pending upload with rows reopens on Review --------------- */
   server.files = [
     { id: 201, accountId: 1, filename: 'main-oct.csv', rowCount: 8 },
     { id: 202, accountId: 2, filename: 'joint-oct.csv', rowCount: 5 },
   ];
   server.rows = reviewRows();
   await mount();
-  check('reopens on Review', !!document.querySelector('[data-review]') && zones().length === 0, text().slice(0, 300));
+  check('reopens on Review', !!document.querySelector('[data-review]') && !box(), text().slice(0, 300));
   const sections = () => [...document.querySelectorAll('[data-account-section]')];
   const section = (id) => document.querySelector('[data-account-section="' + id + '"]');
   check('one merged list, a section per account with rows', sections().map((x) => x.getAttribute('data-account-section')).join(',') === '1,2', sections().length + '');
@@ -714,7 +814,6 @@ window.__runTests = async () => {
   check('and so does the summary', summary() && summary().textContent.includes('3 entries · £75.10'), summary() && summary().textContent);
 
   /* ---- discarding the upload, with a confirmation -------------------- */
-  const dialog = () => document.querySelector('.modal[role="dialog"]');
   await press(buttonNamed('Discard'), 'Discard');
   check('Discard asks first', dialog() && /discard/i.test(dialog().textContent), dialog() ? dialog().textContent : 'no dialog');
   check('nothing discarded yet', server.calls.discard.length === 0);
@@ -723,7 +822,7 @@ window.__runTests = async () => {
   await press(buttonNamed('Discard'), 'Discard again');
   await press(dialog() && [...dialog().querySelectorAll('button')].find((b) => /Discard upload/.test(b.textContent)), 'Discard upload');
   check('confirming discards the pending upload', JSON.stringify(server.calls.discard) === '[7]', JSON.stringify(server.calls.discard));
-  check('and goes back to empty zones', zones().length === 3 && !document.querySelector('[data-review]') && !/main-oct/.test(text()), text().slice(0, 300));
+  check('and goes back to an empty box', !!box() && !document.querySelector('[data-review]') && !/main-oct/.test(text()), text().slice(0, 300));
 
   /* ---- 12. Confirm imports and refreshes the month ------------------- */
   server.batch = { id: 8, status: 'pending', createdAt: '2026-10-18 10:00:00' };
@@ -744,7 +843,7 @@ window.__runTests = async () => {
   await mount();
   const prev = () => document.querySelector('[data-previous-imports]');
   check('this month imports are listed at the foot of the sheet', prev() && prev().textContent.includes('18 Oct') && prev().textContent.includes('main-oct.csv') && prev().textContent.includes('joint-oct.csv') && /3 entries/.test(prev().textContent), prev() && prev().textContent);
-  check('below the zones', prev() && zones()[0] && (zones()[0].compareDocumentPosition(prev()) & Node.DOCUMENT_POSITION_FOLLOWING));
+  check('below the box', prev() && box() && (box().compareDocumentPosition(prev()) & Node.DOCUMENT_POSITION_FOLLOWING));
   const loadsBeforeUndo = server.calls.getMonth;
   await press(byLabel('Undo the import of 18 Oct'), 'Undo the import');
   check('Undo asks first', dialog() && /undo/i.test(dialog().textContent) && /3 entries/.test(dialog().textContent), dialog() ? dialog().textContent : 'no dialog');
@@ -765,8 +864,7 @@ window.__runTests = async () => {
   await press(buttonNamed('Review'), 'Review, with no rows');
   check('with nothing at all, the empty state', empty() && /None of these files had a transaction/.test(empty().textContent) && !transfers(), text().slice(0, 300));
 
-  return results;
-};
+}
 `;
 
 app.whenReady().then(async () => {

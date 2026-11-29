@@ -58,3 +58,10 @@ export async function uploadStatement(monthId, accountId, file) {
   const text = await file.text();
   return api.importAddFile({ monthId, accountId, filename: file.name, text });
 }
+
+/* The account a held statement is most likely for, read from the file the
+   same way: its id, or null when the household has to choose. */
+export async function guessStatementAccount(file) {
+  const text = await file.text();
+  return (await api.importGuessAccount(text)).accountId;
+}

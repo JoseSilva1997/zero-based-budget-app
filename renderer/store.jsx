@@ -20,7 +20,7 @@
    undefined for the rest.
    ============================================================ */
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { api, can, hasApi, uploadStatement } from "./lib/api.js";
+import { api, can, hasApi, guessStatementAccount, uploadStatement } from "./lib/api.js";
 import { THEME_IDS, DEFAULT_THEME_ID, buildEmpty, monthLabel, entryDate } from "./lib/index.js";
 
 const DEFAULT_COLOR = "#7a7a7a";
@@ -556,6 +556,7 @@ export function StoreProvider({ children }) {
     review: (key) => api.importReview(idForKey(key)),
     history: (key) => api.importHistory(idForKey(key)),
     upload: (key, accountId, file) => uploadStatement(idForKey(key), Number(accountId), file),
+    guessAccount: (file) => guessStatementAccount(file),
     removeFile: (fileId) => api.importRemoveFile(Number(fileId)),
     updateRow: (rowId, patch) => api.importUpdateRow(Number(rowId), patch),
     refundOptions: (rowId, query) => api.importRefundOptions(Number(rowId), String(query)),
@@ -570,8 +571,9 @@ export function StoreProvider({ children }) {
       await refreshMonth(key);
     },
     banks: () => api.banks(),
-    /* An account's bank, chosen or named inline in its drop zone. A new bank
-       is created first, so the account can point at it. */
+    /* An account's bank, chosen or named on its file's line in the "which
+       account" dialog. A new bank is created first, so the account can
+       point at it. */
     setUpBank: async ({ accountId, bankId, newBank, product }) => {
       let id = bankId;
       if (id == null) id = (await api.bankCreate(newBank.name, newBank.preset)).id;

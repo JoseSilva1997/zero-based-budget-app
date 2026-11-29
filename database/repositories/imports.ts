@@ -33,7 +33,7 @@ import type {
   ImportRowPatch,
   ImportRowRead,
 } from '../../shared/types';
-import { readStatement, hashText } from '../../main/import/pipeline';
+import { guessStatementAccount, readStatement, hashText } from '../../main/import/pipeline';
 import { getPreset } from '../../main/import/presets';
 import { assessRow, type RowAssessment, type RowDecisions } from '../../main/import/labels';
 import { train, type Classifier, type Prediction, type TrainingExample } from '../../main/import/classifier';
@@ -143,6 +143,24 @@ export function addFile(db: Database.Database, f: NewFile): AddedFile {
     return { id: fileId, batchId: batch.id, accountId: account.id, filename: f.filename, rowCount: read.rows.length };
   });
   return tx();
+}
+
+/**
+ * The account a statement is most likely for, before it is sent: the one
+ * account whose bank reads it and, where the file names its account, whose
+ * recorded number that is (main/import/pipeline.ts). Null when it could be
+ * more than one, or none. Writes nothing.
+ */
+export function guessAccount(db: Database.Database, text: string): number | null {
+  const presets = new Map(listBanks(db).map((k) => [k.id, k.preset]));
+  return guessStatementAccount(
+    text,
+    listAccounts(db).map((a) => ({
+      id: a.id,
+      preset: a.bank_id === null ? null : presets.get(a.bank_id) ?? null,
+      account_identifier: a.account_identifier,
+    }))
+  );
 }
 
 function batchById(db: Database.Database, id: number): ImportBatch | undefined {

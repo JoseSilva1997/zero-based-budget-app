@@ -27,6 +27,7 @@ import type {
   MergeImpact,
   Bank,
   BankPreset,
+  ImportAccountGuess,
   ImportAddOutcome,
   ImportAddedFile,
   ImportConfirmResult,
@@ -154,6 +155,7 @@ const api = {
     }
     return { status: 'added', file: unwrap(res) };
   },
+  importGuessAccount: (text: string) => invoke<ImportAccountGuess>('import:guessAccount', { text }),
   importRemoveFile: (fileId: number) => invoke<Ok>('import:removeFile', { fileId }),
   importUpdateRow: (rowId: number, patch: ImportRowPatch) =>
     invoke<Ok>('import:updateRow', { rowId, patch }),

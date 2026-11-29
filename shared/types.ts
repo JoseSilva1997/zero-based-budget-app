@@ -604,6 +604,12 @@ export interface ImportAddedFile {
   rowCount: number;
 }
 
+/** 'import:guessAccount': the account a statement is most likely for, or
+ *  null when the household has to choose. */
+export interface ImportAccountGuess {
+  accountId: number | null;
+}
+
 /** What the preload's importAddFile resolves to. 'needs_bank' is not an
  *  error to show: the account needs its bank (or Revolut product) chosen,
  *  and the file can then be sent again. */
