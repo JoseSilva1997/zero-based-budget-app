@@ -137,9 +137,11 @@ The release PR's title picks the version bump (case-insensitive; a scope like `m
 
 Dependabot's pull requests into `staging` need no prefix.
 
+The **Pages** workflow (`.github/workflows/pages.yml`) publishes only the `site/` folder to GitHub Pages when it changes on `staging`. It holds one page, `/callback/`, the https redirect URL for the bank connection: Enable Banking only accepts https redirects, so the page forwards the result to the app's loopback listener on `localhost`. It needs Settings → Pages → Source set to **GitHub Actions** once.
+
 Dependabot (`.github/dependabot.yml`) opens its pull requests against `staging` once a week: one grouped PR for security updates, one for minor and patch updates, and one PR per major version bump. They wait there until release time, when you review and merge them before opening the release PR.
 
-The git tags are the record of what has shipped: the next version is the highest `vX.Y.Z` tag, bumped. A merge that only touches Markdown, `LICENSE`, `tests/` or `.github/` is not released. To release one anyway, or to retry a failed release, run the **Release** workflow by hand from the Actions tab.
+The git tags are the record of what has shipped: the next version is the highest `vX.Y.Z` tag, bumped. A merge that only touches Markdown, `LICENSE`, `tests/`, `site/` or `.github/` is not released. To release one anyway, or to retry a failed release, run the **Release** workflow by hand from the Actions tab.
 
 ## Development
 

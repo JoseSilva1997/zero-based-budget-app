@@ -1,0 +1,43 @@
+name: Pages
+
+# Publishes the site/ folder, and nothing else, to GitHub Pages. It holds one
+# page: /callback/, the https redirect URL registered with Enable Banking.
+# Enable Banking only accepts https redirects, and a desktop app has no domain,
+# so the page forwards the bank's ?code=&state= to the app's loopback listener
+# on localhost. It stores and sends nothing.
+#
+# Pages deploys from this workflow (Settings -> Pages -> Source: GitHub
+# Actions), not from a branch, so the docs and source are not published as a
+# site. The page is deployed from staging, the default branch.
+
+on:
+  push:
+    branches: [ "staging" ]
+    paths:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

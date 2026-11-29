@@ -14,6 +14,7 @@ The full flow is in [README.md, "Branches and releasing"](README.md#branches-and
 - **Dependabot still opens PRs into `staging`**, where CI runs on them. Before a release PR, review them and merge the green ones.
 - **Never bump `version` in package.json or push a `v*` tag.** CI stamps the version from the tags.
 - **Staging builds** (`.github/workflows/staging.yml`) are artifacts, not releases: a separate app "House Budget Staging", versioned `X.Y.Z-staging.N`, with the updater off. Keep it that way, so they never touch the real install or its data.
+- **Pages** (`.github/workflows/pages.yml`) publishes only `site/`, the bank-connection redirect page. Nothing else is served, and a change under `site/` is not a release.
 
 When a workflow or ruleset changes, update the README section, the comment at the top of the workflow, and this file together.
 

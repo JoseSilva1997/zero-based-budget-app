@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>House Budget: bank connection</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 4rem auto; padding: 0 1rem; }
+  code { word-break: break-all; }
+</style>
+</head>
+<body>
+<h1>Returning to House Budget</h1>
+<p id="status">Passing the result of your bank login to the app on this computer&hellip;</p>
+<p id="fallback" hidden>
+  If nothing happened, House Budget is not waiting for a connection. Open the app,
+  start the bank connection again, and finish the login. Nothing from this page was
+  stored or sent anywhere.
+</p>
+<noscript><p>This page needs JavaScript to hand the result back to the app.</p></noscript>
+<script>
+  // Hands the bank's redirect (?code=...&state=...) to the app's loopback
+  // listener. The target is fixed, so this page can't be used as an open
+  // redirect. Keep the port in step with LOOPBACK_PORT in the app.
+  var TARGET = "http://localhost:53682/callback";
+  setTimeout(function () { document.getElementById("fallback").hidden = false; }, 4000);
+  window.location.replace(TARGET + window.location.search);
+</script>
+</body>
+</html>
