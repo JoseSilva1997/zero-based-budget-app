@@ -140,12 +140,13 @@
   /* Shape from .eyebrow in base.css; the ink and the padding are this one's. */
   color: var(--faint);
 }
-/* Five tracks: the day, what it was, where it filed itself, the amount, and
-   the remove button. The two minmax(0, …) tracks are what let the name and
-   the destination chip shrink far enough to ellipsis instead of pushing the
+/* Five tracks: the date ("30 Oct" for one in the month before, wide enough
+   for that), what it was, where it filed itself, the amount, and the remove
+   button. The two minmax(0, …) tracks are what let the name and the
+   destination chip shrink far enough to ellipsis instead of pushing the
    amount out of the card. */
 .qe-recent-row {
-  display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, auto) 120px 34px;
+  display: grid; grid-template-columns: 58px minmax(0, 1fr) minmax(0, auto) 120px 34px;
   align-items: center; gap: var(--space-4); padding: 5px var(--space-6);
 }
 .qe-recent-day { font-size: var(--text-12); color: var(--faint); text-align: center; }

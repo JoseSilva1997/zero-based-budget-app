@@ -3,7 +3,7 @@
    no mutation. These are the read model that the UI renders from.
    ============================================================ */
 import { round2 } from "./format.js";
-import { actualDay } from "./dates.js";
+import { entryDate } from "./dates.js";
 
 const sum = (arr, f) => arr.reduce((a, x) => a + f(x), 0);
 
@@ -117,12 +117,13 @@ export function recentEntries(mo, limit) {
   return limit ? out.slice(0, limit) : out;
 }
 
-/* The day a new entry on this item starts on: the one most recently added to
-   it (so a run of receipts from the same day needs no re-typing), or the 1st
-   when the item has no entries yet. */
-export function nextEntryDay(item, month) {
-  if (!item.actuals.length) return 1;
-  return actualDay(item.actuals.reduce((a, b) => (b.id > a.id ? b : a)), month);
+/* The date a new entry on this item starts on: the full date of the one most
+   recently added to it (so a run of receipts from the same day needs no
+   re-typing, and one from the month before stays in it), or the 1st of the
+   month when the item has no entries yet. */
+export function nextEntryDate(item, month) {
+  if (!item.actuals.length) return `${month}-01`;
+  return entryDate(item.actuals.reduce((a, b) => (b.id > a.id ? b : a)), month);
 }
 
 export function normalizeItemName(name) {

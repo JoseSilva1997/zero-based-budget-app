@@ -20,8 +20,8 @@
    undefined for the rest.
    ============================================================ */
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { api, can, hasApi, spentOn, dayFromMonthDay, uploadStatement } from "./lib/api.js";
-import { THEME_IDS, DEFAULT_THEME_ID, buildEmpty, monthLabel } from "./lib/index.js";
+import { api, can, hasApi, uploadStatement } from "./lib/api.js";
+import { THEME_IDS, DEFAULT_THEME_ID, buildEmpty, monthLabel, entryDate } from "./lib/index.js";
 
 const DEFAULT_COLOR = "#7a7a7a";
 const StoreContext = createContext(null);
@@ -84,7 +84,10 @@ function normActualPatch(monthKey, p) {
   if ("amount" in p) out.amount = p.amount;
   if ("name" in p) out.name = p.name;
   if ("note" in p) out.note = p.note;
-  if ("date" in p) out.spent_on = spentOn(monthKey, dayFromMonthDay(p.date));
+  // A full "YYYY-MM-DD", written as it is: one in the month before keeps its
+  // month and year. Only a date edit sends it, so a name, note or amount
+  // edit never moves an entry.
+  if ("spent_on" in p) out.spent_on = entryDate({ spent_on: p.spent_on }, monthKey);
   return out;
 }
 
@@ -341,7 +344,7 @@ export function StoreProvider({ children }) {
               amount: A.amount,
               name: A.name || "",
               note: A.note || "",
-              spent_on: spentOn(mk, A.day),
+              spent_on: entryDate({ spent_on: A.date }, mk),
             });
             await refreshMonth(mk);
             return row;

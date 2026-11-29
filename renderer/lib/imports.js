@@ -57,7 +57,9 @@ export function labelCounts(accounts) {
 }
 
 /** A row whose only warning is that it falls outside the month: a long
- *  statement brings hundreds of these, and they fold away by default. "No
+ *  statement brings hundreds of these, and they fold away by default. The
+ *  label comes from main/import/labels.ts, where a month takes the month
+ *  before as well as its own, so a row from the month before never folds. "No
  *  category" doesn't count as a warning here: it is on most rows of a first
  *  import, and is about the tick rather than something to look at. */
 export function onlyOutOfMonth(row) {

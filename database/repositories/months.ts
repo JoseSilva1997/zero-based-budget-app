@@ -1037,14 +1037,23 @@ export function trendSeries(db: Database.Database): TrendPoint[] {
     )
     .all() as Array<{ mid: number; name: string; c: number }>;
 
-  // actual spend per (month, day-of-month from spent_on) for the timing chart.
+  // actual spend per (month, day of the month) for the timing chart. A month
+  // takes entries dated in the month before (its budget is made on that
+  // month's last Friday); that money had gone before its first day, so it
+  // counts on day 1. An older entry dated after its month counts on the last.
+  const ENTRY_DAY = `CASE
+              WHEN substr(e.spent_on, 1, 7) < bm.month THEN 1
+              WHEN substr(e.spent_on, 1, 7) > bm.month
+                THEN CAST(strftime('%d', date(bm.month || '-01', '+1 month', '-1 day')) AS INTEGER)
+              ELSE CAST(substr(e.spent_on, 9, 2) AS INTEGER) END`;
   const byDayRows = db
     .prepare(
       `SELECT it.budget_month_id AS mid,
-              CAST(substr(e.spent_on, 9, 2) AS INTEGER) AS day,
+              ${ENTRY_DAY} AS day,
               COALESCE(SUM(e.amount_cents), 0) AS c
          FROM budget_item_actual_entries e
          JOIN budget_items it ON e.budget_item_id = it.id
+         JOIN budget_months bm ON bm.id = it.budget_month_id
         GROUP BY it.budget_month_id, day`
     )
     .all() as Array<{ mid: number; day: number; c: number }>;
@@ -1118,10 +1127,11 @@ export function trendSeries(db: Database.Database): TrendPoint[] {
   const spendByDayRows = db
     .prepare(
       `SELECT it.budget_month_id AS mid,
-              CAST(substr(e.spent_on, 9, 2) AS INTEGER) AS day,
+              ${ENTRY_DAY} AS day,
               COALESCE(SUM(e.amount_cents), 0) AS c
          FROM budget_item_actual_entries e
          JOIN budget_items it ON e.budget_item_id = it.id
+         JOIN budget_months bm ON bm.id = it.budget_month_id
          JOIN categories c ON c.id = it.category_id
          JOIN budget_groups g ON g.id = c.group_id
         WHERE g.kind <> 'savings'

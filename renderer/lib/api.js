@@ -3,8 +3,7 @@
 
    Every method is async and already envelope-unwrapped by the preload, so
    callers get the inner data or a thrown Error. 'hasApi()' lets callers degrade
-   gracefully when running outside Electron (e.g. a plain browser). Also holds
-   small date helpers for building the "YYYY-MM-DD" 'spent_on' the backend wants.
+   gracefully when running outside Electron (e.g. a plain browser).
 
    Everything here reads 'window.api' at the moment it is called rather than
    snapshotting it when this module loads. The preload does win that race in
@@ -58,19 +57,4 @@ export const can = (method) => typeof api[method] === "function";
 export async function uploadStatement(monthId, accountId, file) {
   const text = await file.text();
   return api.importAddFile({ monthId, accountId, filename: file.name, text });
-}
-
-/** "YYYY-MM" + day-of-month -> "YYYY-MM-DD" (day clamped to 1..31). */
-export function spentOn(monthKey, day) {
-  let d = Math.round(Number(day));
-  if (!Number.isInteger(d) || d < 1) d = 1;
-  if (d > 31) d = 31;
-  return `${monthKey}-${String(d).padStart(2, "0")}`;
-}
-
-/** Pull the day-of-month out of a stored "M/DD" date (fallback 1). */
-export function dayFromMonthDay(mdy) {
-  const parts = String(mdy || "").split("/");
-  const d = Number(parts[parts.length - 1]);
-  return Number.isInteger(d) && d >= 1 ? d : 1;
 }

@@ -9,7 +9,7 @@
    ============================================================ */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DayField, EmptyState, FieldChip, Icons, Section } from './ui/index.js';
-import { actualDay, cx, evalMoney, flatItems, fmt, isExpr, recentEntries } from './lib/index.js';
+import { cx, entryDate, entryDayLabel, evalMoney, flatItems, fmt, isExpr, recentEntries } from './lib/index.js';
 import { useStore } from './store.jsx';
 
 /* One suggestion row. Unresolved ones (their item is not in this month) say so
@@ -43,11 +43,12 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
   const recent = useMemo(() => recentEntries(mo, 3), [mo]);
   const entryCount = useMemo(() => recentEntries(mo).length, [mo]);
 
-  // Start on the day of the entry added most recently, so a run of receipts
-  // from the same date needs no re-typing.
-  const startDay = recent.length ? actualDay(recent[0].a, month) : 1;
-  const [day, setDay] = useState(startDay);
-  useEffect(() => { setDay(startDay); }, [startDay]);
+  // Start on the full date of the entry added most recently, so a run of
+  // receipts from the same date needs no re-typing, and one from the month
+  // before stays in it.
+  const startDate = recent.length ? entryDate(recent[0].a, month) : `${month}-01`;
+  const [date, setDate] = useState(startDate);
+  useEffect(() => { setDate(startDate); }, [startDate]);
 
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
@@ -130,19 +131,19 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
     }
   };
 
-  // 'dayOverride' is for Enter pressed in the day field itself, whose new value
-  // is not in 'day' yet. Missing pieces focus the field that is missing rather
+  // 'dateOverride' is for Enter pressed in the date field itself, whose new
+  // value is not in 'date' yet. Missing pieces focus the field that is missing rather
   // than failing silently.
   /* A logged entry clears six fields at once so the next statement line can be
      typed straight away, which means a refused write would take all six with
      it. They are cleared optimistically and handed back if the store reports
      the write did not land. */
-  const add = async (dayOverride) => {
+  const add = async (dateOverride) => {
     if (!trimmedName) { nameRef.current && nameRef.current.focus(); return; }
     if (!target) { itemRef.current && itemRef.current.focus(); return; }
     if (amtValue === null || amtValue <= 0) { amtRef.current && amtRef.current.focus(); return; }
-    const entryDay = dayOverride === undefined ? day : dayOverride;
-    const typed = { name, note, amt, itemId, picked, day: entryDay };
+    const entryOn = dateOverride === undefined ? date : dateOverride;
+    const typed = { name, note, amt, itemId, picked, date: entryOn };
     setName(""); setNote(""); setAmt(""); setItemId(null); setPicked(null); setOpen(false); setHi(-1);
     // Back to the day, selected: the next statement line is usually the same
     // date (just press Enter through) or the next one (type over it).
@@ -152,7 +153,7 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
     const { ok } = await dispatch({
       type: "addActual", month, groupId: target.groupId, itemId: target.id,
       amount: amtValue, name: trimmedName, note: note.trim(),
-      day: entryDay,
+      date: entryOn,
     });
     if (ok) return;
     // Unless the next statement line is already being typed: putting the old
@@ -160,7 +161,7 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
     const live = fieldsRef.current;
     if (live.name || live.note || live.amt || live.itemId != null) return;
     setName(typed.name); setNote(typed.note); setAmt(typed.amt);
-    setItemId(typed.itemId); setPicked(typed.picked); setDay(typed.day);
+    setItemId(typed.itemId); setPicked(typed.picked); setDate(typed.date);
     setOpen(false); setHi(-1);
     requestAnimationFrame(() => { if (amtRef.current) amtRef.current.focus(); });
   };
@@ -168,9 +169,9 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
   /* Same trade as the item drawers: a single click on a hover-revealed icon,
      in the middle of the fastest task in the app, gets an undo rather than a
      fifth confirmation dialog. The entry comes back as a new row, so its id
-     changes, but its day, name, note and amount do not. */
+     changes, but its date, name, note and amount do not. */
   const removeEntry = (a, it, g) => {
-    const restore = { amount: a.amount, name: a.name || "", note: a.note || "", day: actualDay(a, month) };
+    const restore = { amount: a.amount, name: a.name || "", note: a.note || "", date: entryDate(a, month) };
     dispatch({ type: "removeActual", month, groupId: g.id, itemId: it.id, id: a.id });
     toast(`Removed ${a.name ? `"${a.name}"` : "entry"} from ${it.name}.`, "success", {
       label: "Undo",
@@ -222,7 +223,7 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
       <div ref={rootRef} className="panel is-unclipped qe-card">
         <div className="qe-fields">
         <div className="qe-half qe-half-what">
-          <DayField day={day} monthId={month} title="Day of month for this entry" onCommit={setDay} onEnter={add} inputRef={dayRef} tray />
+          <DayField date={date} monthId={month} title="Date of this entry" onCommit={setDate} onEnter={add} inputRef={dayRef} tray />
 
           {/* Name + past-entry suggestions. Focusing an EMPTY field does not
               reopen the list: it would cover the "just logged" recap the moment
@@ -295,7 +296,7 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
             <div className="eyebrow qe-recent-head">Just logged</div>
             {recent.map(({ a, it, g }) => (
               <div key={a.id} className="income-row qe-recent-row">
-                <span className="num qe-recent-day">{actualDay(a, month)}</span>
+                <span className="num qe-recent-day">{entryDayLabel(entryDate(a, month), month)}</span>
                 <span className="qe-recent-name truncate">
                   {a.name || <span className="qe-recent-unnamed">Unnamed</span>}
                   {a.note && <span className="qe-recent-note"> · {a.note}</span>}

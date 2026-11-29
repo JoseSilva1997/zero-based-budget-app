@@ -4,7 +4,7 @@
    ============================================================ */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnchoredMenu, ChoiceDialog, ConfirmDialog, DayField, DiffPill, FieldChip, Icons, MiniBar, Modal, MoneyInput, TextInline } from './ui/index.js';
-import { actualDay, cx, evalMoney, fmt, groupActual, groupAllocated, isExpr, itemActual, makeActualDate, monthLabel, nextEntryDay, nextMonthId, normalizeItemName, refundOfNote, returnsNote, round2 } from './lib/index.js';
+import { cx, entryDate, evalMoney, fmt, groupActual, groupAllocated, isExpr, itemActual, monthLabel, nextEntryDate, nextMonthId, normalizeItemName, refundOfNote, returnsNote, round2 } from './lib/index.js';
 import { useStore } from './store.jsx';
 import { AccountSelect } from './Accounts.jsx';
 
@@ -198,20 +198,21 @@ function EntriesDrawer({ item, group, currency, dispatch, month }) {
   const [amt, setAmt] = useState("");
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
-  const startDay = nextEntryDay(item, month);
-  const [day, setDay] = useState(startDay);
+  // The full date, so a line whose last entry is 30 Oct starts on 30 Oct.
+  const startDate = nextEntryDate(item, month);
+  const [date, setDate] = useState(startDate);
   const dayRef = useRef(null);
   const amtRef = useRef(null);
-  useEffect(() => { setDay(startDay); }, [startDay]);
+  useEffect(() => { setDate(startDate); }, [startDate]);
   const focusDay = () => requestAnimationFrame(() => {
     if (dayRef.current) { dayRef.current.focus(); dayRef.current.select(); }
   });
-  // 'dayOverride' is for Enter pressed in the day field itself, whose new value
-  // is not in 'day' yet.
-  const add = (dayOverride) => {
+  // 'dateOverride' is for Enter pressed in the date field itself, whose new
+  // value is not in 'date' yet.
+  const add = (dateOverride) => {
     const n = evalMoney(amt);
     if (n === null || n <= 0) { amtRef.current && amtRef.current.focus(); return; }
-    dispatch({ type: "addActual", month, groupId: group.id, itemId: item.id, amount: n, name: name.trim(), note: note.trim(), day: dayOverride === undefined ? day : dayOverride });
+    dispatch({ type: "addActual", month, groupId: group.id, itemId: item.id, amount: n, name: name.trim(), note: note.trim(), date: dateOverride === undefined ? date : dateOverride });
     setAmt(""); setName(""); setNote(""); focusDay();
   };
   /* Reconciling a statement is the fastest thing anyone does in this app, and a
@@ -223,7 +224,7 @@ function EntriesDrawer({ item, group, currency, dispatch, month }) {
     // A refund came from the bank and is put back by importing again (undo
     // the upload, confirm it again), not by retyping it as a spend.
     if (a.kind === "refund") { toast(`Removed the refund ${a.name ? `"${a.name}"` : ""} from ${item.name}.`, "success"); return; }
-    const restore = { amount: a.amount, name: a.name || "", note: a.note || "", day: actualDay(a, month) };
+    const restore = { amount: a.amount, name: a.name || "", note: a.note || "", date: entryDate(a, month) };
     toast(`Removed ${a.name ? `"${a.name}"` : "entry"} from ${item.name}.`, "success", {
       label: "Undo",
       onAct: () => dispatch({ type: "addActual", month, groupId: group.id, itemId: item.id, ...restore }),
@@ -244,8 +245,8 @@ function EntriesDrawer({ item, group, currency, dispatch, month }) {
             return (
             <div key={a.id} className={cx("entry-row", refund && "is-refund")}>
               <div className="entry-fields">
-                <DayField day={actualDay(a, month)} monthId={month} title="Day of month (when it was spent)"
-                  onCommit={(d) => dispatch({ type: "updateActual", month, groupId: group.id, itemId: item.id, id: a.id, patch: { date: makeActualDate(month, d) } })} />
+                <DayField date={entryDate(a, month)} monthId={month} title="Date it was spent"
+                  onCommit={(d) => dispatch({ type: "updateActual", month, groupId: group.id, itemId: item.id, id: a.id, patch: { spent_on: d } })} />
                 <TextInline value={a.name} placeholder="What was it?" col="entryName" label="What this spending entry was for" onCommit={(v) => dispatch({ type: "updateActual", month, groupId: group.id, itemId: item.id, id: a.id, patch: { name: v } })} className="entry-name" />
                 <TextInline value={a.note} placeholder="Note" col="entryNote" label="Note for this spending entry" allowEmpty onCommit={(v) => dispatch({ type: "updateActual", month, groupId: group.id, itemId: item.id, id: a.id, patch: { note: v } })} className="entry-note" />
               </div>
@@ -268,7 +269,7 @@ function EntriesDrawer({ item, group, currency, dispatch, month }) {
       <div className="entry-add-row">
         <div className="entry-add-fields">
           <span className="entry-add-label">Add spend</span>
-          <DayField day={day} monthId={month} title="Day of month for this entry" onCommit={setDay} onEnter={add} inputRef={dayRef} autoFocus />
+          <DayField date={date} monthId={month} title="Date of this entry" onCommit={setDate} onEnter={add} inputRef={dayRef} autoFocus />
           <input className="tinput entry-add-name" value={name} aria-label="What the spending was for" onChange={(e) => setName(e.target.value)} placeholder="What was it?" onKeyDown={(e) => e.key === "Enter" && add()} />
           <input className="tinput entry-add-note" value={note} aria-label="Note for this spending entry (optional)" onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" onKeyDown={(e) => e.key === "Enter" && add()} />
         </div>

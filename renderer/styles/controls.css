@@ -171,12 +171,13 @@ select.btn optgroup, select.tinput optgroup, select.sel optgroup {
    Declared before the :hover/:focus rules below so those still win while the
    field is engaged - the tray only owns the resting look. */
 .minput.tray, .tinput.tray { background: var(--well); border-color: var(--rule-faint); }
-/* The day-of-month field. A .minput that is not a money column: it holds one or
-   two digits, so it is sized to its content and centred rather than stretched
-   to the column and right-aligned, and it sits a rung quieter than the amount
-   beside it. */
+/* An entry's date field. A .minput that is not a money column: it holds the day
+   alone, or the day and month ("30 Oct") for a date in the month before, so
+   it is sized to that rather than stretched to the column and right-aligned,
+   centred, and it sits a rung quieter than the amount beside it. One width
+   for both, so the names beside a tray of entries stay in line. */
 .minput.day {
-  width: 44px; height: 26px; flex: none;
+  width: 58px; height: 26px; flex: none;
   padding: 0 var(--space-1); text-align: center;
   font-size: var(--text-12); color: var(--ink-2);
 }

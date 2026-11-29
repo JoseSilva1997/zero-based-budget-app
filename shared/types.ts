@@ -315,7 +315,7 @@ export interface TrendPoint {
   savingsByCat: Record<string, number>; // item name -> allocated (dollars)
   overCount: number;
   over: OverBudgetRow[]; // the over-budget items themselves
-  byDay: number[]; // length 32, index 1..31 -> dollars spent on that day-of-month
+  byDay: number[]; // length 32, index 1..31 -> dollars spent on that day-of-month (a date in the month before counts on day 1)
   /* What the Dashboard's cards read. "Spending" in these means money out of
      spend and debt groups: what went into a savings group is not spending. */
   savingsActual: number; // actual entered against savings groups (dollars)

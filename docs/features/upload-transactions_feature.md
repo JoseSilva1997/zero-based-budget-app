@@ -13,7 +13,7 @@ Every actual entry used to be typed by hand: a month of spending across several 
 - The app reads every transaction and suggests a category, learning from earlier uploads. It flags anything that needs attention:
   - possible duplicates of entries you already typed
   - transactions already imported
-  - transactions outside the month
+  - transactions outside the month. A month takes dates anywhere in the month before as well as its own, because its budget is made on the last Friday of the month before: November's upload takes 1 October to 30 November. Older rows, and rows after the month, are outside it; they start unticked and fold under "N rows outside this month".
   - money in with no purchase to refund
 - You review one list, fix what's wrong, and press **Confirm** once. The entries are written together.
 - **Row actions.** Every row ends in two buttons, shown on hover: the pencil for a note, and a menu (the chevron) with the row's other options. **Transfer** is always there (ticked when the row is one); **Refund of…** on money in; **Same as existing…** on a spend that may already be typed in; **Unlink** on a matched row.
@@ -102,6 +102,7 @@ stateDiagram-v2
 3. [#37](../pr-overview/pr37-upload-review_overview.md): review improvements: notes on rows, teaching the classifier from unticked rows, and reading headers that end in a comma.
 4. [#47](../pr-overview/pr47-bank-export-variants_overview.md): Lloyds exports with chosen columns, and Monzo's shorter export.
 5. [Refunds and money back](../key-decisions/2026-10-31-refunds_decisions.md): money in is matched to its purchase and netted, or kept as money back.
+6. [Previous-month dates](../key-decisions/2026-11-29-previous-month-dates_decisions.md): a month takes rows dated in the month before.
 
 ## Changelog
 
@@ -124,3 +125,4 @@ stateDiagram-v2
 | 2026-10-31 | staging | Money back leaves the category column empty instead of saying "Money back". |
 | 2026-10-31 | staging | Ticking a transfer imports it as a spend; **Lock transfers** on the review stops that. |
 | 2026-11-29 | staging | Transfers sit in one closed **Transfers** section at the foot of the review, grouped by account, instead of among each account's rows. |
+| 2026-11-29 | staging | A row dated in the month before counts as in the month: no "Outside this month" chip, ticked like any other. Entries keep that date in the month view ("30 Oct"), and the day field can set it. |
