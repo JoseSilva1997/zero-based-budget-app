@@ -29,9 +29,12 @@
 
 /* The drop target. Dashed, because it is a place to put something rather
    than a card that holds it, and it lifts its edge toward the accent while a
-   file is held over it - the object being worked on is where the lamp goes. */
+   file is held over it - the object being worked on is where the lamp goes.
+   Three times its content's height (67px), so one box for every account is
+   an easy target to hit with a dragged file; the prompt sits centred in it. */
 .upload-drop {
   display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--space-3);
+  min-height: 201px;
   padding: 18px var(--space-6); border-radius: var(--radius-sm);
   border: 1px dashed var(--rule-strong); background: var(--well);
   color: var(--muted); font-size: var(--text-13); cursor: pointer;

@@ -134,3 +134,4 @@ stateDiagram-v2
 | 2026-11-29 | staging | Transfers sit in one closed **Transfers** section at the foot of the review, grouped by account, instead of among each account's rows. |
 | 2026-11-29 | staging | A row dated in the month before counts as in the month: no "Outside this month" chip, ticked like any other. Entries keep that date in the month view ("30 Oct"), and the day field can set it. |
 | 2026-11-29 | staging | One drop zone for every statement instead of one per account; each file's account is chosen in one dialog at Review, pre-selected where the file makes it clear, with bank setup on the file's line. New channel `import:guessAccount`. |
+| 2026-11-29 | staging | The drop zone is three times taller (201px), an easier target for a dragged file. |
