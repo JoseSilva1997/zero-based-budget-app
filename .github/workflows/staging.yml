@@ -28,7 +28,6 @@ on:
       - '**.md'
       - 'LICENSE'
       - 'tests/**'
-      - 'site/**'
   workflow_dispatch:
 
 permissions:

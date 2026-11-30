@@ -571,10 +571,6 @@ export function StoreProvider({ children }) {
       await refreshMonth(key);
     },
     banks: () => api.banks(),
-    /* Transactions fetched from the bank for each linked account, added to the
-       month's upload like statements (main/ipc/bankSync.ts). */
-    bankAccounts: async () => (can('bankSyncStatus') ? (await api.bankSyncStatus()) : null),
-    fetchFromBank: (key, accountId) => api.bankSyncFetch(idForKey(key), Number(accountId)),
     /* An account's bank, chosen or named on its file's line in the "which
        account" dialog. A new bank is created first, so the account can
        point at it. */

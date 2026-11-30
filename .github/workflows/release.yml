@@ -33,7 +33,6 @@ on:
       - 'LICENSE'
       - '.github/**'
       - 'tests/**'
-      - 'site/**'
   workflow_dispatch:
     inputs:
       bump:

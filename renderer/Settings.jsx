@@ -8,7 +8,6 @@ import { api, can } from './lib/api.js';
 import { useStore } from './store.jsx';
 import { ACCT_ICON, ACCT_TYPE_LABEL } from './Accounts.jsx';
 import { UpdateSettings } from './UpdateBanner.jsx';
-import { BankConnectionSection } from './BankConnection.jsx';
 
 /* ---- shortcuts ----------------------------------------------------------
    The menu accelerators are fetched from the main process rather than
@@ -697,8 +696,6 @@ function SettingsScreen({ state, dispatch, currency, toast }) {
           }}><Icons.folder size={15} /> Open data folder</button>
         </Setting>
       </div>
-      <BankConnectionSection accounts={s.accounts || []} toast={toast} />
-
       <Section title="Shortcuts" />
       <ShortcutsSection />
 

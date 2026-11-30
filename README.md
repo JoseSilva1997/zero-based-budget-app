@@ -2,13 +2,13 @@
 
 A local-first, zero-based budgeting app for households. Plan every unit of income into groups and items each month, log what you actually spend, and see where the money went, all on your own machine with no accounts, no cloud, and no subscriptions.
 
-House Budget is a desktop app built with Electron, React, and SQLite. Your data lives in a single SQLite file on your computer and is never sent to the developer.
+House Budget is a desktop app built with Electron, React, and SQLite. Your data lives in a single SQLite file on your computer and never leaves it.
 
 ## Why House Budget
 
 - **Zero-based budgeting** — every month you give every unit of income a job until income minus allocations reaches zero.
 - **Built for households** — track income per member, and plan funding across multiple bank accounts (main, joint, wallet, savings).
-- **Local-first and private** — no sign-up, no telemetry. The only network traffic is update checks against GitHub and, if you link a bank, the connection to it. The whole budget is one SQLite file you own. See [PRIVACY.md](PRIVACY.md) and [TERMS.md](TERMS.md).
+- **Local-first and private** — no sign-up, no telemetry, no network calls. The whole budget is one SQLite file you own.
 - **Plan vs. actual** — record individual spending entries against each item and watch the difference update live.
 - **History and dashboard** — review past months and visualise trends with built-in charts.
 - **Safe by default** — automatic backups on close (when enabled) plus on-demand snapshots.
@@ -137,11 +137,9 @@ The release PR's title picks the version bump (case-insensitive; a scope like `m
 
 Dependabot's pull requests into `staging` need no prefix.
 
-The **Pages** workflow (`.github/workflows/pages.yml`) publishes only the `site/` folder to GitHub Pages when it changes on `staging`. It holds one page, `/callback/`, the https redirect URL for the bank connection: Enable Banking only accepts https redirects, so the page forwards the result to the app's loopback listener on `localhost`. It needs Settings → Pages → Source set to **GitHub Actions** once.
-
 Dependabot (`.github/dependabot.yml`) opens its pull requests against `staging` once a week: one grouped PR for security updates, one for minor and patch updates, and one PR per major version bump. They wait there until release time, when you review and merge them before opening the release PR.
 
-The git tags are the record of what has shipped: the next version is the highest `vX.Y.Z` tag, bumped. A merge that only touches Markdown, `LICENSE`, `tests/`, `site/` or `.github/` is not released. To release one anyway, or to retry a failed release, run the **Release** workflow by hand from the Actions tab.
+The git tags are the record of what has shipped: the next version is the highest `vX.Y.Z` tag, bumped. A merge that only touches Markdown, `LICENSE`, `tests/` or `.github/` is not released. To release one anyway, or to retry a failed release, run the **Release** workflow by hand from the Actions tab.
 
 ## Development
 

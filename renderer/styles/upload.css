@@ -351,6 +351,3 @@
 .upload-previous-time { margin-left: var(--space-2); font-weight: 500; font-size: var(--text-12); color: var(--faint); }
 .upload-previous-files { color: var(--ink-2); }
 .upload-previous-count { color: var(--muted); font-size: var(--text-12); white-space: nowrap; }
-
-/* Fetch from the bank, under the drop zone (renderer/Upload.jsx). */
-.upload-bank { display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap; margin-top: var(--space-5); }

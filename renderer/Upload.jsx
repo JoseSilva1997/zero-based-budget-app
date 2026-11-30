@@ -255,20 +255,6 @@ function UploadStep({ review, month, onChanged, onReview, onAsking }) {
   // The held files with their starting account while the dialog is open.
   const [asking, setAsking] = useState(null);
   const [reading, setReading] = useState(false);
-  // The bank connection's linked accounts, when there is one to fetch from.
-  const [bank, setBank] = useState(null);
-  const [fetching, setFetching] = useState(false);
-  useEffect(() => {
-    let live = true;
-    imports.bankAccounts()
-      .then((st) => { if (live) setBank(st); })
-      .catch(() => { if (live) setBank(null); });
-    return () => { live = false; };
-  }, [imports]);
-  const bankTargets = bank && bank.connected && !bank.expired
-    ? bank.accounts.filter((a) => a.linkedAccountId != null
-        && review.accounts.some((e) => Number(e.account.id) === a.linkedAccountId))
-    : [];
 
   const inBatch = review.accounts.flatMap((e) => e.files.map((f) => ({ ...f, account: e.account })));
   const total = held.length + inBatch.length;
@@ -286,21 +272,6 @@ function UploadStep({ review, month, onChanged, onReview, onAsking }) {
   };
 
   const open = (lines) => { setAsking(lines); onAsking(!!lines); };
-
-  // One fetch per linked bank account, each added to the upload as a file. A
-  // refusal (already fetched, nothing in the period) is shown and the rest go on.
-  const fetchFromBank = async () => {
-    setFetching(true);
-    setError(null);
-    const problems = [];
-    for (const a of bankTargets) {
-      try { await imports.fetchFromBank(month, a.linkedAccountId); }
-      catch (err) { problems.push(`${a.label}: ${err.message}`); }
-    }
-    if (problems.length) setError(problems.join(" "));
-    await onChanged();
-    setFetching(false);
-  };
 
   const startReview = async () => {
     if (held.length === 0) { onReview(); return; }
@@ -358,14 +329,6 @@ function UploadStep({ review, month, onChanged, onReview, onAsking }) {
           <input type="file" multiple accept=".csv,text/csv" className="sr-only"
             onChange={(e) => { const list = [...e.target.files]; e.target.value = ""; hold(list); }} />
         </label>
-        {bankTargets.length > 0 && (
-          <div className="upload-bank">
-            <button className="btn" onClick={fetchFromBank} disabled={fetching}>
-              <Icons.download size={15} /> {fetching ? "Fetching…" : `Fetch from ${bank.bank.name}`}
-            </button>
-            <span className="upload-foot-note">{bankTargets.map((a) => a.label).join(", ")}</span>
-          </div>
-        )}
         {error && <Alert className="upload-box-error">{error}</Alert>}
       </section>
       <div className="upload-foot">
