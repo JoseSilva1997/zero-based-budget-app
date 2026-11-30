@@ -729,3 +729,20 @@ export type UpdateStatus =
   | { state: 'downloading'; version: string; percent: number }
   | { state: 'downloaded'; version: string }
   | { state: 'error'; message: string }
+/* ---------- Bank connection (main/ipc/bankSync.ts) ------------------------- */
+
+/** What Settings shows of the bank connection. The key itself never reaches
+ *  the renderer. */
+export interface BankSyncStatus {
+  /** False when the computer has no keychain: nothing can be saved. */
+  encryptionAvailable: boolean;
+  appId: string | null;
+  /** The redirect URL to register at Enable Banking. */
+  redirectUrl: string;
+  connected: boolean;
+  /** The bank's consent has run out: connect again. */
+  expired: boolean;
+  bank: { name: string; country: string } | null;
+  validUntil: string | null;
+  accounts: Array<{ uid: string; label: string; currency: string | null; linkedAccountId: number | null }>;
+}

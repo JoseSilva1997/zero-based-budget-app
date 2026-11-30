@@ -17,13 +17,14 @@ There is no telemetry and no other network traffic.
 
 ## Bank connection
 
-If you link a bank account, House Budget uses the [Enable Banking](https://enablebanking.com/) service to fetch **account details, balances and transactions** for the accounts you select and approve at your bank.
+If you link a bank account, House Budget uses the [Enable Banking](https://enablebanking.com/) service to fetch **account details and transactions** for the accounts you select and approve at your bank.
 
 - The data goes from your bank, through Enable Banking, to your computer, and is stored only in your local database.
 - You approve access at your bank's own login page. House Budget never sees your bank password.
 - Enable Banking processes the data as part of providing the connection. See its [Privacy Notice](https://enablebanking.com/privacy).
 - The app reads data only. It cannot move money.
-- Access tokens are stored on your computer only.
+- The application key and the bank session are kept in your computer's keychain, not in the budget file or its backups.
+- Nothing is fetched until you press Fetch from bank in an upload, and only for the accounts you linked.
 
 ## Stopping and deleting
 

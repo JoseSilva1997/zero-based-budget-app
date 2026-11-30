@@ -1,6 +1,6 @@
 # Feature: bank connection
 
-**Status:** the redirect plumbing only. Nothing in the app starts a bank connection yet. **Builds on:** [upload transactions](upload-transactions_feature.md), which stays the way statements are imported by hand.
+**Status:** working end to end: connect in Settings, fetch in an upload. **Builds on:** [upload transactions](upload-transactions_feature.md), which stays the way statements are imported by hand.
 
 ## Context
 
@@ -8,7 +8,8 @@ The Engineer wanted transactions fetched from their own bank instead of download
 
 ## What it does
 
-Nothing visible yet. It is the part that returns the bank's answer to the app: after the user approves access at their bank, the browser lands on a page that hands the result to the running app, which receives an authorisation code.
+- **Settings → Bank connection.** Shows the redirect URL to register at Enable Banking (with a Copy button), takes the application id and private key, and keeps them in the computer's keychain. Then: pick a country and bank, **Connect…**, finish the login in the browser, and say which of your accounts each bank account is. **Disconnect** closes the bank session; **Forget** also removes the key.
+- **Upload transactions → Fetch from bank.** Appears under the drop zone when a connection is live and linked. It fetches each linked account's transactions for the month and the month before, and adds them to the month's upload as a file called "Bank, YYYY-MM". They go through the same review as a statement.
 
 ## How it works
 
@@ -34,23 +35,35 @@ sequenceDiagram
 
 ## Where the code lives
 
-- `main/bankCallback.ts`: the listener, `newState`, and the constants (`LOOPBACK_PORT`, `REDIRECT_URL`).
-- `site/callback/index.html` and `.github/workflows/pages.yml`: the relay and how it is published.
-- `tests/bank-callback-electron.cjs`.
-- [PRIVACY.md](../../PRIVACY.md) and [TERMS.md](../../TERMS.md): what is registered as the application's policy links.
+- `main/bankCallback.ts`: the loopback listener, `newState`, the constants (`LOOPBACK_PORT`, `REDIRECT_URL`).
+- `main/bank/enableBanking.ts`: RS256 JWT signing and the API client (banks, auth, sessions, transactions with paging).
+- `main/bank/transactions.ts`: bank transactions to import rows.
+- `main/bank/credentials.ts`: the keychain-encrypted file.
+- `main/bank/sync.ts`: connect, link, fetch; the part tests drive with fakes.
+- `main/ipc/bankSync.ts` (channels listed in its header), `preload/index.ts`, `renderer/BankConnection.jsx`, and the button in `renderer/Upload.jsx`.
+- `database/repositories/imports.ts`: `addSyncedRows`, which shares its row insert with `addFile`.
+- `site/callback/index.html` and `.github/workflows/pages.yml`: the https relay.
+- Tests: `tests/bank-callback-electron.cjs`, `tests/bank-sync-electron.cjs`.
+- [PRIVACY.md](../../PRIVACY.md) and [TERMS.md](../../TERMS.md): registered as the application's policy links.
 
 ## Limits and what's parked
 
-- Nothing calls the listener yet: no signed requests to Enable Banking, no session, no token or key storage, no UI.
-- The port is fixed. If another program holds it, the connection fails with a message naming the port.
+- Needs a keychain (on Linux a secret service). Without one nothing is saved.
+- Consent is asked for 90 days, or 10 if the bank refuses that. After it ends, connect again; there is no renewal prompt yet.
+- Fetched rows are fingerprinted from the bank's own wording, which differs from a CSV's. A transaction already imported from a statement can come again as a possible duplicate; the review's duplicate check against typed entries still applies.
+- No automatic or background fetching, and no balances.
+- The port is fixed. If another program holds it, connecting fails with a message naming the port.
 - The registered redirect, the page's target port and `LOOPBACK_PORT` must agree; a test checks the last two.
+- Written from Enable Banking's public docs and tested against fakes. The first real login can show differences (field names a bank leaves out, consent limits).
 
 ## Changes
 
 - 2026-11-29: the Pages relay and the loopback listener ([decisions](../key-decisions/2026-11-29-bank-callback_decisions.md)).
+- 2026-11-30: connect, link and fetch ([decisions](../key-decisions/2026-11-30-bank-fetch_decisions.md)).
 
 ## Changelog
 
 | Date | Change |
 |---|---|
 | 2026-11-29 | Privacy and terms files, the Pages callback page, the loopback listener with its test. |
+| 2026-11-30 | Signed API client, keychain store, Settings section, Fetch from bank in the upload, `addSyncedRows`. |
