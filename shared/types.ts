@@ -729,3 +729,14 @@ export type UpdateStatus =
   | { state: 'downloading'; version: string; percent: number }
   | { state: 'downloaded'; version: string }
   | { state: 'error'; message: string }
+/* ---------- Bank connection (main/ipc/bankSync.ts) ------------------------- */
+
+/** What Settings shows of the BankSync connection. The API key itself never
+ *  reaches the renderer. */
+export interface BankSyncStatus {
+  /** False when the computer has no keychain: nothing can be saved. */
+  encryptionAvailable: boolean;
+  hasKey: boolean;
+  /** The accounts the key could read when last asked. */
+  accounts: Array<{ key: string; label: string; currency: string | null; linkedAccountId: number | null }>;
+}

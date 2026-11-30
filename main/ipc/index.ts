@@ -8,6 +8,7 @@ import { registerGroupIpc } from './groups';
 import { registerItemIpc } from './items';
 import { registerCategoryIpc } from './categories';
 import { registerImportIpc } from './imports';
+import { registerBankSyncIpc } from './bankSync';
 import { registerActualIpc } from './actuals';
 import { registerMonthIpc } from './months';
 import { registerMemberIpc } from './members';
@@ -28,6 +29,7 @@ export function registerIpcHandlers(): void {
   registerItemIpc();
   registerCategoryIpc();
   registerImportIpc();
+  registerBankSyncIpc();
   registerActualIpc();
   registerMonthIpc();
   registerMemberIpc();

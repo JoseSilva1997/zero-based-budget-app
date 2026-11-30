@@ -279,3 +279,10 @@ select.merge-select { width: 100%; }
   display: flex; align-items: center; gap: var(--space-3); justify-content: center;
   margin: 26px 0 var(--space-4); color: var(--faint); font-size: var(--text-12);
 }
+
+/* ---- bank connection (renderer/BankConnection.jsx) ---------------------- */
+.bank-form { display: flex; flex-direction: column; gap: var(--space-4); width: 100%; max-width: 420px; }
+.bank-form .tinput { border: 1px solid var(--rule); border-radius: var(--radius-2xs); padding: var(--space-3) var(--space-4); width: 100%; }
+.bank-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.bank-links { display: flex; flex-direction: column; gap: var(--space-3); min-width: 260px; }
+.bank-link { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); }

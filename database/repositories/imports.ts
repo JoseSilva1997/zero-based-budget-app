@@ -33,7 +33,9 @@ import type {
   ImportRowPatch,
   ImportRowRead,
 } from '../../shared/types';
-import { guessStatementAccount, readStatement, hashText } from '../../main/import/pipeline';
+import { guessStatementAccount, readStatement, hashText, type ReadStatement } from '../../main/import/pipeline';
+import { fingerprintRows } from '../../main/import/fingerprint';
+import type { ParsedRow } from '../../main/import/presets/types';
 import { getPreset } from '../../main/import/presets';
 import { assessRow, type RowAssessment, type RowDecisions } from '../../main/import/labels';
 import { train, type Classifier, type Prediction, type TrainingExample } from '../../main/import/classifier';
@@ -80,6 +82,77 @@ function ensurePendingBatch(db: Database.Database, monthId: number): ImportBatch
   return db.prepare(`SELECT * FROM import_batches WHERE id = ?`).get(info.lastInsertRowid) as ImportBatch;
 }
 
+/** Stores one file's rows in a batch; the part addFile and addSyncedRows share. */
+function insertFile(
+  db: Database.Database,
+  batchId: number,
+  accountId: number,
+  filename: string,
+  fileHash: string,
+  rows: ReadStatement['rows']
+): number {
+  const info = db
+    .prepare(`INSERT INTO import_files (batch_id, bank_account_id, filename, file_hash) VALUES (?, ?, ?, ?)`)
+    .run(batchId, accountId, filename, fileHash);
+  const fileId = Number(info.lastInsertRowid);
+  const insertRow = db.prepare(
+    `INSERT INTO import_rows
+       (file_id, row_index, raw, posted_on, spent_on, amount_cents, direction,
+        descriptor_raw, descriptor_clean, features, parse_error, not_completed, fingerprint)
+     VALUES (@fileId, @rowIndex, @raw, @postedOn, @spentOn, @amountCents, @direction,
+             @descriptorRaw, @descriptorClean, @features, @parseError, @notCompleted, @fingerprint)`
+  );
+  for (const r of rows) {
+    insertRow.run({
+      fileId,
+      rowIndex: r.rowIndex,
+      raw: JSON.stringify(r.raw),
+      postedOn: r.postedOn,
+      spentOn: r.spentOn,
+      amountCents: r.amountCents,
+      direction: r.direction,
+      descriptorRaw: r.descriptorRaw ?? '',
+      descriptorClean: r.descriptorClean ?? '',
+      features: JSON.stringify(r.features ?? {}),
+      parseError: r.parseError ?? null,
+      notCompleted: r.notCompleted ? 1 : 0,
+      fingerprint: r.fingerprint,
+    });
+  }
+  return fileId;
+}
+
+/**
+ * Adds rows fetched from the bank itself (main/bank/) to the month's pending
+ * batch, as a file named 'filename'. They go through everything a statement's
+ * rows do: the same review, duplicate checks and fingerprints. The file's
+ * identity is its rows, so fetching the same transactions twice is refused as
+ * "already in this upload", like dropping the same file twice.
+ */
+export function addSyncedRows(
+  db: Database.Database,
+  f: { monthId: number; accountId: number; filename: string; rows: ParsedRow[] }
+): AddedFile {
+  const tx = db.transaction((): AddedFile => {
+    if (!db.prepare(`SELECT 1 FROM budget_months WHERE id = ?`).get(f.monthId)) {
+      throw new Error('That month is no longer in your budget, so nothing was added.');
+    }
+    const account = getAccountById(db, f.accountId) as BankAccount | undefined;
+    if (!account) throw new Error('That account is no longer in your list, so nothing was added.');
+    if (f.rows.length === 0) throw new Error('The bank has no transactions for that period.');
+    const prints = fingerprintRows(account.id, f.rows);
+    const rows = f.rows.map((r, i) => ({ ...r, fingerprint: prints[i] }));
+    const batch = ensurePendingBatch(db, f.monthId);
+    const hash = hashText(prints.join('\n'));
+    if (db.prepare(`SELECT 1 FROM import_files WHERE batch_id = ? AND file_hash = ?`).get(batch.id, hash)) {
+      throw new Error('Those transactions are already in this upload.');
+    }
+    const fileId = insertFile(db, batch.id, account.id, f.filename, hash, rows);
+    return { id: fileId, batchId: batch.id, accountId: account.id, filename: f.filename, rowCount: rows.length };
+  });
+  return tx();
+}
+
 /**
  * Adds a statement file for one account to the month's pending batch
  * (starting one if needed), parsed, fingerprinted and stored row by row.
@@ -110,36 +183,7 @@ export function addFile(db: Database.Database, f: NewFile): AddedFile {
       setAccountIdentifier(db, account.id, read.accountIdentifier);
     }
 
-    const info = db
-      .prepare(
-        `INSERT INTO import_files (batch_id, bank_account_id, filename, file_hash) VALUES (?, ?, ?, ?)`
-      )
-      .run(batch.id, account.id, f.filename, hash);
-    const fileId = Number(info.lastInsertRowid);
-    const insertRow = db.prepare(
-      `INSERT INTO import_rows
-         (file_id, row_index, raw, posted_on, spent_on, amount_cents, direction,
-          descriptor_raw, descriptor_clean, features, parse_error, not_completed, fingerprint)
-       VALUES (@fileId, @rowIndex, @raw, @postedOn, @spentOn, @amountCents, @direction,
-               @descriptorRaw, @descriptorClean, @features, @parseError, @notCompleted, @fingerprint)`
-    );
-    for (const r of read.rows) {
-      insertRow.run({
-        fileId,
-        rowIndex: r.rowIndex,
-        raw: JSON.stringify(r.raw),
-        postedOn: r.postedOn,
-        spentOn: r.spentOn,
-        amountCents: r.amountCents,
-        direction: r.direction,
-        descriptorRaw: r.descriptorRaw ?? '',
-        descriptorClean: r.descriptorClean ?? '',
-        features: JSON.stringify(r.features ?? {}),
-        parseError: r.parseError ?? null,
-        notCompleted: r.notCompleted ? 1 : 0,
-        fingerprint: r.fingerprint,
-      });
-    }
+    const fileId = insertFile(db, batch.id, account.id, f.filename, hash, read.rows);
     return { id: fileId, batchId: batch.id, accountId: account.id, filename: f.filename, rowCount: read.rows.length };
   });
   return tx();

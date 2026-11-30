@@ -48,6 +48,7 @@ import type {
   RestorePreview,
   UpdateStatus,
   ShortcutDoc,
+  BankSyncStatus,
 } from '../shared/types';
 
 type Ok = { ok: true };
@@ -165,6 +166,16 @@ const api = {
   importDiscard: (batchId: number) => invoke<Ok>('import:discard', { batchId }),
   importHistory: (monthId: number) => invoke<ImportHistoryRow[]>('import:history', { monthId }),
   importUndo: (batchId: number) => invoke<Ok>('import:undo', { batchId }),
+
+  /* ---------- bank connection (main/ipc/bankSync.ts) ---------- */
+  bankSyncStatus: () => invoke<BankSyncStatus>('bank-sync:status'),
+  bankSyncSaveKey: (apiKey: string) => invoke<BankSyncStatus>('bank-sync:saveKey', { apiKey }),
+  bankSyncRefresh: () => invoke<BankSyncStatus>('bank-sync:refresh'),
+  bankSyncLink: (key: string, accountId: number | null) =>
+    invoke<BankSyncStatus>('bank-sync:link', { key, accountId }),
+  bankSyncForget: () => invoke<BankSyncStatus>('bank-sync:forget'),
+  bankSyncFetch: (monthId: number, accountId: number) =>
+    invoke<ImportAddedFile>('bank-sync:fetch', { monthId, accountId }),
 
   /* ---------- banks ---------- */
   banks: () => invoke<Bank[]>('bank:list'),
