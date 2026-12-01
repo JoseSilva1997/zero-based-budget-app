@@ -8,7 +8,7 @@
    ============================================================ */
 import type Database from 'better-sqlite3';
 import type { BootstrapData } from '../../shared/types';
-import { getMeta, readAutoBackupMode } from './meta';
+import { getMeta, readAutoBackupMode, readCurrency } from './meta';
 import { listMembers } from './members';
 import { listAccounts } from './accounts';
 import { listMonths } from './months';
@@ -29,7 +29,7 @@ export function loadBootstrap(db: Database.Database): BootstrapData {
 
   return {
     settings: {
-      currency: getMeta(db, 'currency') || '$',
+      currency: readCurrency(db),
       // Passed through raw. Every id this app has ever persisted is a theme
       // that no longer ships (the pre-reset backgrounds, and the combined
       // background+accent ids before those), so validating here would mean

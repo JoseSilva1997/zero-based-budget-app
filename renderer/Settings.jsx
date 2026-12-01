@@ -587,7 +587,7 @@ function SettingsScreen({ state, dispatch, currency, toast }) {
     toast(`Restored. Your previous data was saved as ${res.safetyCopy}`);
   };
 
-  const CURRENCIES = ["$", "£", "€", "¥", "₹", "C$", "A$"];
+  const CURRENCIES = ["$", "£", "€"];
   const AUTO = [["off", "Off"], ["onclose", "On app close"]];
   const MEMBER_COLORS = ["#2fbf87", "#f0894e", "#5b8def", "#a87bf0", "#e0b84a", "#fb5e7e"];
   // A swatch that differs only by its fill is six identical buttons to anyone

@@ -10,6 +10,7 @@
      - clicking a category shows only that category's settings, under a page
        with a "Back to Settings" arrow;
      - the arrow returns to the hub, with focus back on the category left;
+     - General offers only $, £ and € as the currency symbol;
      - a dialog opened from a category page (remove member) still works;
      - after a mouse click the moved focus shows no ring, after a keyboard
        activation it does;
@@ -158,6 +159,9 @@ window.__runTests = async () => {
   await press(hubRow('General'), 'Open General');
   check('General shows the version', text().includes('v9.9.9'), text());
   check('General shows Updates', /update/i.test(text()), text());
+  const currencyGroup = byLabel('Currency symbol');
+  const symbols = currencyGroup ? [...currencyGroup.querySelectorAll('[role="radio"]')].map((b) => b.textContent.trim()) : [];
+  check('General offers exactly $, £ and € as the currency', JSON.stringify(symbols) === JSON.stringify(['$', '£', '€']), JSON.stringify(symbols));
   await press(back(), 'Back');
 
   /* ---- Bank connection: its heading is not said twice ------------------ */

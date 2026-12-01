@@ -15,7 +15,7 @@ Settings used to be one long page: General, Appearance, Household members, Fundi
 
 | Category | What is on its page |
 |---|---|
-| General | Currency symbol; Updates; the app version line |
+| General | Currency symbol ($, £ or €); Updates; the app version line |
 | Appearance | Theme |
 | Household | Household members; Funding accounts |
 | Categories | Archive and merge categories (see [categories](categories_feature.md)) |
@@ -37,6 +37,7 @@ stateDiagram-v2
 
 - `SettingsScreen` holds one piece of state, `open`: `null` is the hub, otherwise the id of the open category. The list of categories is `SETTINGS_CATEGORIES` in `renderer/Settings.jsx` (id, name, icon, summary, and an optional `when` test; Bank connection's is `can("bankSyncStatus")`).
 - Each row is a real `<button>`, and the back arrow is a button named "Back to Settings". When a category opens, focus moves to the back arrow; when it closes, focus goes back to the category's row. After a mouse click that focus is set with `focusVisible: false`, so only keyboard users see the focus ring (a click has a click count above 0; Enter and Space leave it at 0).
+- The currency symbols are `$`, `£` and `€`: `CURRENCIES` in `renderer/Settings.jsx` and `CURRENCY_SYMBOLS` in `database/repositories/meta.ts`. `readCurrency` (used by `loadBootstrap`) reads anything else stored, such as a ¥, ₹, C$ or A$ picked before those were retired, as `$`, and leaves the row until the next pick overwrites it. `settings:update` refuses a symbol outside the three before writing anything.
 - `main.jsx` keys `SettingsScreen` by a counter that goes up on every trip to Settings, so the screen remounts and starts on the hub even when Settings is already the open tab.
 - `BankConnectionSection` draws its own "Bank connection" heading. On its category page it sits in `.settings-bank`, which hides that heading, because the page title already says it.
 
@@ -67,3 +68,4 @@ stateDiagram-v2
 | Date | PR | Change |
 |---|---|---|
 | 2026-12-01 | staging | Feature doc introduced. Settings opens on a hub of categories; each category has its own page with a back arrow. |
+| 2026-12-01 | staging | The currency symbol is one of $, £ or € only; ¥, ₹, C$ and A$ are gone. A stored retired symbol shows and works as $, and `settings:update` refuses any other symbol. |
