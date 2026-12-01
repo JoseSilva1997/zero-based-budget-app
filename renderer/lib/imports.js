@@ -7,7 +7,21 @@
    is the server's, recomputed on every read. These are only what has to
    follow a tick the moment it is made.
    ============================================================ */
-import { MONTH_NAMES } from "./dates.js";
+import { MONTH_NAMES, daysInMonth, prevMonthId } from "./dates.js";
+
+/** The dates Fetch from bank offers for a "YYYY-MM" month: it ends on the
+ *  month's last day or today (the local day), whichever is sooner ('to'); it
+ *  starts on the month's 1st, or on 'to' for a month not started yet
+ *  ('from'), and may reach back to the 1st of the month before ('min'). The
+ *  same window main/bank/sync.ts monthWindow checks. */
+export function fetchWindow(monthId, today = new Date()) {
+  const pad = (n) => String(n).padStart(2, "0");
+  const last = `${monthId}-${pad(daysInMonth(monthId))}`;
+  const now = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  const to = last < now ? last : now;
+  const first = `${monthId}-01`;
+  return { min: `${prevMonthId(monthId)}-01`, from: first < to ? first : to, to };
+}
 
 /** A row waiting on a category. Its chip is only a warning (on a first
  *  import nearly every row is one), but it cannot be ticked until a category

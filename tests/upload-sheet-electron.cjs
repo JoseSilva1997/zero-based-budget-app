@@ -47,7 +47,7 @@ import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { StoreProvider, useStore } from './renderer/store.jsx';
 import { UploadSheet } from './renderer/Upload.jsx';
-import { confirmReceipt, importOutcome, onlyOutOfMonth, splitTransfers, willReturn } from './renderer/lib/imports.js';
+import { confirmReceipt, fetchWindow, importOutcome, onlyOutOfMonth, splitTransfers, willReturn } from './renderer/lib/imports.js';
 
 const results = [];
 const check = (name, cond, msg) => results.push({ name, ok: !!cond, msg: cond ? '' : (msg || '') });
@@ -78,7 +78,9 @@ const server = {
     { id: 13, name: 'Fuel', groupId: 2, groupName: 'Car', inMonth: true },
     { id: 14, name: 'Gifts', groupId: 3, groupName: 'Other', inMonth: false },
   ],
-  calls: { guesses: [], added: [], removed: [], updates: [], bankCreate: [], setBank: [], confirm: [], discard: [], undo: [], getMonth: 0 },
+  calls: { guesses: [], added: [], removed: [], updates: [], bankCreate: [], setBank: [], confirm: [], discard: [], undo: [], getMonth: 0, fetched: [] },
+  // The bank connection's status; null is no key, so no Fetch from bank.
+  bankStatus: null,
 };
 
 /* A row as the review reads it, with the account it belongs to beside it. */
@@ -207,6 +209,11 @@ window.api = {
     const bank = { id: server.banks.length + 1, name, preset };
     server.banks.push(bank);
     return { ...bank };
+  },
+  bankSyncStatus: async () => server.bankStatus || { encryptionAvailable: true, hasKey: false, accounts: [] },
+  bankSyncFetch: async (monthId, accountId, from) => {
+    server.calls.fetched.push([monthId, accountId, from]);
+    return { id: 300 + server.calls.fetched.length, batchId: 7, filename: 'Bank, 2026-10', rowCount: 2 };
   },
   accountSetBank: async (accountId, bankId, product) => {
     server.calls.setBank.push([accountId, bankId, product]);
@@ -400,6 +407,15 @@ function unitTests() {
   check('unit: an account of only transfers has no section of its own', !split.sections.some((s) => s.entry === B));
   const empty = splitTransfers([{ entry: A, rows: [] }]);
   check('unit: nothing in, nothing out', empty.sections.length === 0 && empty.transfers.length === 0, JSON.stringify(empty));
+  // The dates Fetch from bank may start on: the 1st of the month before to the
+  // end, which is the month's last day or today, whichever comes first.
+  const w = (m, y, mo, d) => JSON.stringify(fetchWindow(m, new Date(y, mo - 1, d, 15, 0)));
+  check('unit: a past month starts on its 1st and ends on its last day',
+    w('2026-10', 2026, 12, 1) === '{"min":"2026-09-01","from":"2026-10-01","to":"2026-10-31"}', w('2026-10', 2026, 12, 1));
+  check('unit: this month ends today', w('2026-12', 2026, 12, 14) === '{"min":"2026-11-01","from":"2026-12-01","to":"2026-12-14"}', w('2026-12', 2026, 12, 14));
+  check('unit: a month not started yet starts today, not after its end',
+    w('2026-12', 2026, 11, 27) === '{"min":"2026-11-01","from":"2026-11-27","to":"2026-11-27"}', w('2026-12', 2026, 11, 27));
+  check('unit: January can reach back to December', w('2027-01', 2027, 3, 2) === '{"min":"2026-12-01","from":"2027-01-01","to":"2027-01-31"}', w('2027-01', 2027, 3, 2));
 }
 
 // A step that throws ends the run as one failed check, so the checks before
@@ -863,6 +879,48 @@ async function runSuite() {
   await mount();
   await press(buttonNamed('Review'), 'Review, with no rows');
   check('with nothing at all, the empty state', empty() && /None of these files had a transaction/.test(empty().textContent) && !transfers(), text().slice(0, 300));
+
+  /* ---- 15. Fetch from bank: the start date and the accounts ---------- */
+  server.batch = null; server.files = []; server.rows = [];
+  server.bankStatus = { encryptionAvailable: true, hasKey: true, accounts: [
+    { key: 'b1/a1', label: 'Example Bank Everyday ••1234', currency: 'GBP', linkedAccountId: 1 },
+    { key: 'b1/a2', label: 'Example Bank Saver', currency: 'GBP', linkedAccountId: 2 },
+    { key: 'b2/a9', label: 'Other Bank Spare', currency: 'GBP', linkedAccountId: null },
+  ] };
+  await mount();
+  const fetchBox = () => document.querySelector('[data-bank-fetch]');
+  const startIn = () => byLabel('Fetch from');
+  const tickFor = (label) => byLabel('Fetch ' + label);
+  const fetchBtn = () => fetchBox() && [...fetchBox().querySelectorAll('button')].find((b) => /Fetch/.test(b.textContent));
+  check('the fetch section is there with a linked account', !!fetchBox(), text().slice(0, 300));
+  check('the start is a date input', startIn() && startIn().type === 'date', startIn() && startIn().outerHTML);
+  check('it starts on the 1st of the month', startIn() && startIn().value === '2026-10-01', startIn() && startIn().value);
+  check('it can reach back to the 1st of the month before', startIn() && startIn().min === '2026-09-01', startIn() && startIn().min);
+  check('and no later than the end', startIn() && startIn().max === '2026-10-31', startIn() && startIn().max);
+  check('the end is said beside it', fetchBox() && /to 31 Oct/.test(fetchBox().textContent), fetchBox() && fetchBox().textContent);
+  check('a tickbox per linked bank account, by its label',
+    tickFor('Example Bank Everyday ••1234') && tickFor('Example Bank Saver') && !tickFor('Other Bank Spare')
+    && fetchBox().querySelectorAll('input[type="checkbox"]').length === 2, fetchBox() && fetchBox().innerHTML.slice(0, 400));
+  check('all ticked to start with', tickFor('Example Bank Everyday ••1234') && tickFor('Example Bank Everyday ••1234').checked && tickFor('Example Bank Saver').checked);
+  await press(tickFor('Example Bank Saver'), 'the Saver tickbox');
+  check('unticking leaves it unticked', tickFor('Example Bank Saver') && !tickFor('Example Bank Saver').checked);
+  await setValue(startIn(), '2026-09-15');
+  check('the start can be changed', startIn() && startIn().value === '2026-09-15', startIn() && startIn().value);
+  await press(fetchBtn(), 'Fetch from bank');
+  check('only the ticked account is fetched, from the chosen start',
+    JSON.stringify(server.calls.fetched) === '[[1,1,"2026-09-15"]]', JSON.stringify(server.calls.fetched));
+  await press(tickFor('Example Bank Everyday ••1234'), 'the Everyday tickbox');
+  check('with none ticked, Fetch waits', fetchBtn() && fetchBtn().disabled, fetchBtn() && fetchBtn().outerHTML);
+  const rangeHint = () => fetchBox() && fetchBox().querySelector('[data-bank-range]');
+  await press(tickFor('Example Bank Everyday ••1234'), 'the Everyday tickbox again');
+  check('no range hint while the start is in range', !rangeHint(), rangeHint() && rangeHint().outerHTML);
+  await setValue(startIn(), '2026-08-31');
+  check('a start before the range: Fetch waits', fetchBtn() && fetchBtn().disabled, fetchBtn() && fetchBtn().outerHTML);
+  check('and says the dates it takes', rangeHint() && /1 Sep/.test(rangeHint().textContent) && /31 Oct/.test(rangeHint().textContent), fetchBox() && fetchBox().textContent);
+  check('the date is marked invalid', startIn() && startIn().getAttribute('aria-invalid') === 'true', startIn() && startIn().outerHTML);
+  await setValue(startIn(), '2026-10-01');
+  check('back in range, the hint goes and Fetch is ready', !rangeHint() && fetchBtn() && !fetchBtn().disabled, fetchBox() && fetchBox().textContent);
+  server.bankStatus = null;
 
 }
 `;

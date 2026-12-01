@@ -11,10 +11,12 @@
    'bank-sync:link'     { key, accountId | null } -> BankSyncStatus. Which of
                           your accounts a bank account fetches into.
    'bank-sync:forget'   -> BankSyncStatus. Removes the key and the links.
-   'bank-sync:fetch'    { monthId, accountId } -> ImportAddedFile. The
-                          account's transactions for the month and the month
-                          before, added to the month's pending upload like a
-                          statement.
+   'bank-sync:fetch'    { monthId, accountId, from? } -> ImportAddedFile. The
+                          account's transactions from 'from' ("YYYY-MM-DD";
+                          the 1st of the month when left out, never before
+                          the 1st of the month before) to the month's end or
+                          today, added to the month's pending upload like a
+                          statement. A start outside that range is refused.
    ============================================================ */
 import { app, ipcMain, safeStorage } from 'electron';
 import { getDb } from '../db';
@@ -46,13 +48,13 @@ export function registerBankSyncIpc(): void {
     guardAsync(async () => sync.link(String(p.key), p.accountId === null ? null : Number(p.accountId))));
   ipcMain.handle('bank-sync:forget', () => guardAsync(async () => sync.forget()));
 
-  ipcMain.handle('bank-sync:fetch', (_e, p: { monthId: number; accountId: number }) =>
+  ipcMain.handle('bank-sync:fetch', (_e, p: { monthId: number; accountId: number; from?: string | null }) =>
     guardAsync(async (): Promise<ImportAddedFile> => {
       const db = getDb();
       const month = db.prepare(`SELECT month FROM budget_months WHERE id = ?`).get(p.monthId) as
         | { month: string } | undefined;
       if (!month) throw new Error('That month is no longer in your budget, so nothing was fetched.');
-      const rows = await sync.fetchRows(Number(p.accountId), month.month);
+      const rows = await sync.fetchRows(Number(p.accountId), month.month, p.from ?? null);
       return addSyncedRows(db, {
         monthId: p.monthId,
         accountId: Number(p.accountId),

@@ -174,8 +174,8 @@ const api = {
   bankSyncLink: (key: string, accountId: number | null) =>
     invoke<BankSyncStatus>('bank-sync:link', { key, accountId }),
   bankSyncForget: () => invoke<BankSyncStatus>('bank-sync:forget'),
-  bankSyncFetch: (monthId: number, accountId: number) =>
-    invoke<ImportAddedFile>('bank-sync:fetch', { monthId, accountId }),
+  bankSyncFetch: (monthId: number, accountId: number, from?: string | null) =>
+    invoke<ImportAddedFile>('bank-sync:fetch', { monthId, accountId, from: from ?? null }),
 
   /* ---------- banks ---------- */
   banks: () => invoke<Bank[]>('bank:list'),

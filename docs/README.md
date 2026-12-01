@@ -33,6 +33,7 @@ New to the codebase? Read the **feature** docs first; they explain a whole featu
 | 2026-11-29 | A month takes entries dated in the month before | Upload transactions, Month Budget | [decisions](key-decisions/2026-11-29-previous-month-dates_decisions.md) |
 | 2026-11-29 | One drop zone, the account chosen at Review | Upload transactions | [decisions](key-decisions/2026-11-29-single-drop-zone_decisions.md) |
 | 2026-11-30 | Fetch transactions through BankSync | Bank connection | [decisions](key-decisions/2026-11-30-banksync_decisions.md) |
+| 2026-12-01 | Fetch from bank: start date and accounts | Bank connection | [decisions](key-decisions/2026-12-01-bank-fetch-window_decisions.md) |
 
 ### Pull requests (until 2026-10-30)
 

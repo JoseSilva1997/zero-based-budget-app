@@ -32,16 +32,41 @@ export const label = (a: BsAccount): string => {
   return `${a.bank} ${a.name}${tail}`;
 };
 
-/** The dates a month's fetch covers: the whole month before (a month takes
- *  entries dated in it) to the month's end, but never later than today.
- *  'month' is "YYYY-MM". */
-export function monthWindow(month: string, today: Date): { from: string; to: string } {
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'];
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const spoken = (date: string) => {
+  const [y, m, d] = date.split('-').map(Number);
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+};
+
+/** The dates a month's fetch covers. It ends on the month's last day, or
+ *  today (the computer's local day) if that is sooner. It starts on the 1st
+ *  of the month, or the end if that comes first, unless a start
+ *  is chosen, which may reach back to the 1st of the month before (a month
+ *  takes entries dated in it) and no later than the end. 'month' is
+ *  "YYYY-MM", 'start' a "YYYY-MM-DD"; a start outside that range is refused. */
+export function monthWindow(
+  month: string, today: Date, start?: string | null
+): { earliest: string; from: string; to: string } {
   const [y, m] = month.split('-').map(Number);
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  const from = new Date(Date.UTC(y, m - 2, 1));
+  const earliest = iso(new Date(Date.UTC(y, m - 2, 1)));
   const end = new Date(Date.UTC(y, m, 0));
-  const t = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
-  return { from: iso(from), to: iso(end < t ? end : t) };
+  // Today is the computer's own day, as the upload sheet's date input reads it.
+  const t = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()));
+  const to = iso(end < t ? end : t);
+  // A month not started yet (its 1st after today) starts on its end, today.
+  const first = iso(new Date(Date.UTC(y, m - 1, 1)));
+  if (start == null || start === '') return { earliest, from: first < to ? first : to, to };
+  const s = String(start);
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!parts || iso(new Date(Date.UTC(+parts[1], +parts[2] - 1, +parts[3]))) !== s) {
+    throw new Error('The start date is not a date, so nothing was fetched.');
+  }
+  if (s < earliest || s > to) {
+    throw new Error(`Choose a start date from ${spoken(earliest)} to ${spoken(to)}; nothing was fetched.`);
+  }
+  return { earliest, from: s, to };
 }
 
 export function createBankSync(deps: SyncDeps) {
@@ -105,14 +130,15 @@ export function createBankSync(deps: SyncDeps) {
     return status();
   }
 
-  /** The account's transactions for a month, as import rows. */
-  async function fetchRows(accountId: number, month: string): Promise<ParsedRow[]> {
+  /** The account's transactions for a month, as import rows, from 'start'
+   *  (the 1st of the month when none is given) to the month's end. */
+  async function fetchRows(accountId: number, month: string, start?: string | null): Promise<ParsedRow[]> {
     const s = saved();
     if (!s.apiKey) throw new Error('Add your BankSync API key in Settings first.');
     const key = s.links[String(accountId)];
     const acct = key ? s.accounts.find((a) => a.key === key) : undefined;
     if (!acct) throw new Error('That account is not linked to a bank account yet. Link it in Settings.');
-    const { from, to } = monthWindow(month, deps.now());
+    const { from, to } = monthWindow(month, deps.now(), start);
     return toParsedRows(await deps.client(s.apiKey).transactions(acct.bankId, acct.accountId, from, to));
   }
 

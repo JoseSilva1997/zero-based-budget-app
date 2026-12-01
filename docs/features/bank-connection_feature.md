@@ -9,7 +9,7 @@ The Engineer wanted transactions fetched from their own bank instead of download
 ## What it does
 
 - **Settings → Bank connection.** Paste a BankSync API key (made in BankSync under Settings, Developers, with only the `banks:read` scope). The app checks it by listing the accounts it can read, keeps it in the computer's keychain, and lists those accounts. For each one, choose which of your accounts it fetches into, or "Don't fetch". **Refresh list** asks BankSync again after you connect another bank; **Remove key** forgets everything.
-- **Upload transactions → Fetch from bank.** Appears under the drop zone when at least one linked account is in the upload. It fetches each linked account's transactions for the month and the month before, and adds them to the month's upload as a file called "Bank, YYYY-MM". They go through the same review as a statement: categories suggested, duplicates and rows outside the month flagged, nothing written until Confirm.
+- **Upload transactions → Fetch from bank.** Appears under the drop zone when at least one linked account is in the upload. A date input sets where the fetch starts: the 1st of the month to begin with (today, for a month whose 1st is still to come), and as early as the 1st of the month before. The end is fixed and shown beside it ("to 31 Oct"): the month's last day, or today if that is sooner. A date typed outside that range turns the field's edge red, a line under it says which dates it takes, and the button waits. A tickbox per linked bank account, named by its label and all ticked whenever the sheet opens, picks which are fetched; with none ticked the button waits. Each ticked account is added to the month's upload as a file called "Bank, YYYY-MM", and a refusal for one (already fetched, nothing in the period) is shown with its label while the rest go on. They go through the same review as a statement: categories suggested, duplicates and rows outside the month flagged, nothing written until Confirm.
 
 The bank itself is connected, and its consent renewed (about every 90 days for UK banks), in BankSync, not here.
 
@@ -37,7 +37,7 @@ sequenceDiagram
 - **Amounts.** BankSync's `amount` is signed, money out negative (it equals `creditAmount - debitAmount`), and is a JSON number with 0 to 2 decimals. It becomes positive pence and a direction by rounding, never kept as a float.
 - **Names and categories.** `merchantName` names the row where BankSync has one, else `description`. The raw descriptor is always `description`. `providerCategory` (else `category`) feeds the classifier as the bank's category.
 - **Pending** transactions are kept and marked not completed, like Revolut's.
-- **Window.** A month fetches from the first of the month before (a month takes entries dated in it) to its end, never past today.
+- **Window.** A month fetches from its 1st to its end, never past today; a month whose 1st is after today starts today, so the window is never inverted. "Today" is the computer's local day in both the main process and the sheet, so they agree near midnight in any time zone. The start can be moved back as far as the 1st of the month before (a month takes entries dated in it) and up to the end. The main process checks the start it is sent (`monthWindow` in `main/bank/sync.ts`): one that is not a real date, or is outside that range, is refused in plain words (as is any start after the end) and nothing is asked of BankSync. `fetchWindow` in `renderer/lib/imports.js` gives the date input the same range ([decisions](../key-decisions/2026-12-01-bank-fetch-window_decisions.md)).
 - **Freshness.** A read never reaches the bank: BankSync refreshes UK banks about once a day and may answer from a cache up to six hours old.
 - **The key** lives in `userData/bank-connection.bin`, encrypted with the OS keychain, never in the SQLite file, so backups and the cloud backup folder never carry it. It never goes back to the renderer.
 
@@ -47,9 +47,9 @@ sequenceDiagram
 - `main/bank/transactions.ts`: BankSync transactions to import rows.
 - `main/bank/credentials.ts`: the keychain-encrypted file.
 - `main/bank/sync.ts`: save the key, refresh, link, fetch; what the tests drive with fakes.
-- `main/ipc/bankSync.ts` (channels in its header), `preload/index.ts`, `renderer/BankConnection.jsx`, the button in `renderer/Upload.jsx`, `imports.bankStatus` and `imports.fetchFromBank` in `renderer/store.jsx`.
+- `main/ipc/bankSync.ts` (channels in its header), `preload/index.ts`, `renderer/BankConnection.jsx`, `BankFetch` in `renderer/Upload.jsx`, `imports.bankStatus` and `imports.fetchFromBank` in `renderer/store.jsx`.
 - `database/repositories/imports.ts`: `addSyncedRows`, which shares its row insert with `addFile`.
-- `tests/bank-sync-electron.cjs`.
+- `tests/bank-sync-electron.cjs`, and the Fetch from bank section in `tests/upload-sheet-electron.cjs`.
 
 ## Limits and what's parked
 
@@ -63,9 +63,11 @@ sequenceDiagram
 ## Changes
 
 - 2026-11-30: BankSync key, account links, and Fetch from bank ([decisions](../key-decisions/2026-11-30-banksync_decisions.md)).
+- 2026-12-01: Fetch from bank takes a start date and which accounts to fetch ([decisions](../key-decisions/2026-12-01-bank-fetch-window_decisions.md)).
 
 ## Changelog
 
 | Date | Change |
 |---|---|
 | 2026-11-30 | The feature: BankSync client, keychain store, Settings section, Fetch from bank in the upload, `addSyncedRows`. |
+| 2026-12-01 | Fetch from bank has a start date (the month's 1st by default, back to the 1st of the month before) and a tickbox per linked bank account. A fetch with no start now begins on the month's 1st instead of the 1st of the month before (or today, for a month not started yet); the main process refuses a start outside the range. Today is the local day, not UTC's. |

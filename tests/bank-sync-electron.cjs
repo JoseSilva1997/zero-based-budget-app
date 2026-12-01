@@ -192,12 +192,26 @@ app.whenReady().then(async () => {
       sync.link('b1/a1', 7);
 
       const rows = await sync.fetchRows(7, '2026-11');
-      eq(api.last, { b: 'b1', a: 'a1', from: '2026-10-01', to: '2026-11-30' }, 'a month fetches the month before and itself');
+      eq(api.last, { b: 'b1', a: 'a1', from: '2026-11-01', to: '2026-11-30' }, 'with no start, a month fetches from its 1st to its end');
       eq([rows.length, rows[0].amountCents, rows[0].direction], [1, 320, 'debit'], 'rows come back mapped');
+      await sync.fetchRows(7, '2026-11', '2026-10-15');
+      eq(api.last, { b: 'b1', a: 'a1', from: '2026-10-15', to: '2026-11-30' }, 'a chosen start in the month before is passed to BankSync');
+      await sync.fetchRows(7, '2026-11', '2026-10-01');
+      eq(api.last.from, '2026-10-01', 'the 1st of the month before is the earliest start');
+      await sync.fetchRows(7, '2026-11', '2026-11-30');
+      eq(api.last.from, '2026-11-30', 'the end itself is the latest start');
+      api.last = null;
+      await rejects(sync.fetchRows(7, '2026-11', '2026-09-30'), 'from 1 October 2026', 'a start before the month before is refused');
+      await rejects(sync.fetchRows(7, '2026-11', '2026-12-01'), 'to 30 November 2026', 'a start after the end is refused');
+      await rejects(sync.fetchRows(7, '2026-11', '2026-11-31'), 'not a date', 'a day the month does not have is refused');
+      await rejects(sync.fetchRows(7, '2026-11', 'soon'), 'not a date', 'a start that is not a date is refused');
+      eq(api.last, null, 'nothing is asked of BankSync when the start is refused');
       clock = new Date('2026-11-12T10:00:00Z');
       await sync.fetchRows(7, '2026-11');
-      eq(api.last.to, '2026-11-12', 'never later than today');
-      eq(syncMod.monthWindow('2026-01', new Date('2026-06-01T00:00:00Z')), { from: '2025-12-01', to: '2026-01-31' }, 'January reaches back to December');
+      eq([api.last.from, api.last.to], ['2026-11-01', '2026-11-12'], 'never later than today');
+      await rejects(sync.fetchRows(7, '2026-11', '2026-11-13'), 'to 12 November 2026', 'a start after today is refused');
+      eq(syncMod.monthWindow('2026-01', new Date('2026-06-01T00:00:00Z')), { earliest: '2025-12-01', from: '2026-01-01', to: '2026-01-31' }, 'January starts on its 1st and can reach back to December');
+      eq(syncMod.monthWindow('2026-01', new Date('2026-06-01T00:00:00Z'), '2025-12-01').from, '2025-12-01', 'December 1st is allowed for January');
 
       accounts = accounts.slice(1);
       st = await sync.refresh();
@@ -212,6 +226,37 @@ app.whenReady().then(async () => {
       const locked = syncMod.createBankSync({ secrets: { file: path.join(dir, 'l.bin'), crypto: fakeCrypto(false) }, client: () => api, now: () => clock });
       eq(locked.status().encryptionAvailable, false, 'no keychain is reported');
       await rejects(locked.saveKey(KEY), 'no keychain', 'and nothing is saved');
+    }
+
+    /* ---- the window is the computer's own day, as the upload sheet's is ---- */
+    {
+      const { pathToFileURL } = require('url');
+      const { fetchWindow } = await import(pathToFileURL(path.join(root, 'renderer', 'lib', 'imports.js')).href);
+      const tzBefore = process.env.TZ;
+      const cases = [
+        ['Europe/London', '2026-07', '2026-07-01T00:30:00+01:00', '2026-07-01'],
+        ['Australia/Sydney', '2026-12', '2026-12-01T08:00:00+11:00', '2026-12-01'],
+        ['America/New_York', '2026-11', '2026-11-30T21:00:00-05:00', '2026-11-30'],
+      ];
+      for (const [tz, month, instant, today] of cases) {
+        process.env.TZ = tz;
+        const now = new Date(instant);
+        const r = fetchWindow(month, now);
+        const w = syncMod.monthWindow(month, now);
+        eq(w.to, today, `${tz}: the end is the local day`);
+        eq([w.from, w.to], [r.from, r.to], `${tz}: the main process and the sheet agree on the default window`);
+        eq(syncMod.monthWindow(month, now, r.from).from, r.from, `${tz}: the sheet's default start is accepted`);
+        eq(syncMod.monthWindow(month, now, r.to).from, r.to, `${tz}: the sheet's latest start is accepted`);
+        eq(syncMod.monthWindow(month, now, r.min).from, r.min, `${tz}: the sheet's earliest start is accepted`);
+      }
+      if (tzBefore === undefined) delete process.env.TZ; else process.env.TZ = tzBefore;
+
+      // A month whose 1st is still to come starts today, never after its end.
+      const early = new Date(2026, 10, 27, 12, 0);
+      eq(syncMod.monthWindow('2026-12', early), { earliest: '2026-11-01', from: '2026-11-27', to: '2026-11-27' },
+        'a month not started yet: the default start is today, not its 1st');
+      eq(fetchWindow('2026-12', early), { min: '2026-11-01', from: '2026-11-27', to: '2026-11-27' }, 'and the sheet says the same');
+      throws(() => syncMod.monthWindow('2026-12', early, '2026-12-01'), 'to 27 November 2026', 'a start after the end is refused');
     }
 
     /* ---- fetched rows reach the review ---- */

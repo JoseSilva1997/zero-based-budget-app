@@ -352,5 +352,19 @@
 .upload-previous-files { color: var(--ink-2); }
 .upload-previous-count { color: var(--muted); font-size: var(--text-12); white-space: nowrap; }
 
-/* Fetch from the bank, under the drop zone (renderer/Upload.jsx). */
-.upload-bank { display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap; margin-top: var(--space-5); }
+/* Fetch from the bank, under the drop zone (renderer/Upload.jsx BankFetch):
+   the start date, a tick per linked bank account, and the button last. The
+   ticks are the review's redrawn ones, since they say the same kind of thing. */
+.upload-bank { display: flex; align-items: center; gap: var(--space-4) var(--space-6); flex-wrap: wrap; margin-top: var(--space-5); }
+.upload-bank-when { display: flex; align-items: center; gap: var(--space-3); }
+.upload-bank-word { font-size: var(--text-13); color: var(--muted); white-space: nowrap; }
+/* The app is dark-only; the native picker's icon follows the scheme. */
+.upload-bank-date { width: auto; font-size: var(--text-13); color-scheme: dark; }
+/* A start outside the range: the field's error edge (DESIGN.md, Inputs) and
+   a quiet line saying which dates it takes. */
+.upload-bank-date.is-invalid, .upload-bank-date.is-invalid:focus { border-color: var(--breach); box-shadow: none; }
+.upload-bank-range { flex-basis: 100%; order: 1; font-size: var(--text-12); color: var(--muted); }
+.upload-bank-accounts { display: flex; align-items: center; gap: var(--space-3) var(--space-6); flex-wrap: wrap; min-width: 0; }
+.upload-bank-account { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-13); color: var(--ink-2); cursor: pointer; }
+.upload-bank-go { margin-left: auto; }
+.upload-bank-go:disabled { opacity: .4; pointer-events: none; }

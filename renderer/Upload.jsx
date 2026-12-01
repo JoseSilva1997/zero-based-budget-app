@@ -16,7 +16,7 @@
    ============================================================ */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AnchoredMenu, ConfirmDialog, EmptyState, Icons, Modal, Sheet, TextInline } from './ui/index.js';
-import { confirmReceipt, cx, fmt, importOutcome, isBlocked, isInert, labelCounts, monthLabel, onlyOutOfMonth, shortDate, sinkBlocked, splitTransfers } from './lib/index.js';
+import { confirmReceipt, cx, fetchWindow, fmt, importOutcome, isBlocked, isInert, labelCounts, monthLabel, onlyOutOfMonth, shortDate, sinkBlocked, splitTransfers } from './lib/index.js';
 import { MONTH_NAMES } from './lib/dates.js';
 import { useStore } from './store.jsx';
 
@@ -240,6 +240,74 @@ function AssignDialog({ held, review, month, onSent, onChanged, onCancel, onDone
   );
 }
 
+/* ---- fetch from the bank ------------------------------------------------
+   Under the drop zone, for the bank accounts linked in Settings. The start
+   date is the month's 1st to begin with and can reach back to the 1st of the
+   month before; the end is fixed, the month's last day or today if sooner. When the
+   month's 1st comes after today the start is today. A start typed outside
+   the range marks the field and says the range, and Fetch waits. A
+   tickbox per linked bank account, all ticked each time the sheet opens, says
+   which are fetched. Each ticked one is added to the upload as a file; a
+   refusal (already fetched, nothing in the period) is said with its account's
+   label and the rest go on. */
+function BankFetch({ targets, month, onChanged, onError }) {
+  const { imports } = useStore();
+  const win = fetchWindow(month);
+  const [from, setFrom] = useState(win.from);
+  const [unticked, setUnticked] = useState(() => new Set());
+  const [fetching, setFetching] = useState(false);
+  const chosen = targets.filter((a) => !unticked.has(a.key));
+  const fromOk = !!from && from >= win.min && from <= win.to;
+
+  const toggle = (key) => setUnticked((prev) => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+
+  const run = async () => {
+    setFetching(true);
+    onError(null);
+    const problems = [];
+    for (const a of chosen) {
+      try { await imports.fetchFromBank(month, a.linkedAccountId, from); }
+      catch (err) { problems.push(`${a.label}: ${err.message}`); }
+    }
+    if (problems.length) onError(problems.join(" "));
+    await onChanged();
+    setFetching(false);
+  };
+
+  return (
+    <div className="upload-bank" data-bank-fetch>
+      <div className="upload-bank-when">
+        <span className="upload-bank-word">From</span>
+        <input type="date" className={cx("tinput tray upload-bank-date", !fromOk && "is-invalid")} aria-label="Fetch from"
+          aria-invalid={!fromOk || undefined} aria-describedby={fromOk ? undefined : "upload-bank-range"}
+          value={from} min={win.min} max={win.to} onChange={(e) => setFrom(e.target.value)} />
+        <span className="upload-bank-word">to {shortDate(win.to)}</span>
+      </div>
+      {!fromOk && (
+        <span id="upload-bank-range" className="upload-bank-range" data-bank-range>
+          Choose a start from {shortDate(win.min)} to {shortDate(win.to)}.
+        </span>
+      )}
+      <div className="upload-bank-accounts" role="group" aria-label="Bank accounts to fetch">
+        {targets.map((a) => (
+          <label key={a.key} className="upload-bank-account">
+            <input type="checkbox" className="upload-tick" checked={!unticked.has(a.key)}
+              aria-label={`Fetch ${a.label}`} onChange={() => toggle(a.key)} />
+            <span className="truncate" title={a.label}>{a.label}</span>
+          </label>
+        ))}
+      </div>
+      <button className="btn upload-bank-go" onClick={run} disabled={fetching || chosen.length === 0 || !fromOk}>
+        <Icons.download size={15} /> {fetching ? "Fetching…" : "Fetch from bank"}
+      </button>
+    </div>
+  );
+}
+
 /* ---- the upload step: one box for every statement ----------------------
    Files dropped on the box, or chosen from its picker, are held here and
    listed in it, not sent: which account each is for is asked once, for all
@@ -257,7 +325,6 @@ function UploadStep({ review, month, onChanged, onReview, onAsking }) {
   const [reading, setReading] = useState(false);
   // The bank connection's linked accounts, when there are any to fetch.
   const [bank, setBank] = useState(null);
-  const [fetching, setFetching] = useState(false);
   useEffect(() => {
     let live = true;
     imports.bankStatus()
@@ -286,21 +353,6 @@ function UploadStep({ review, month, onChanged, onReview, onAsking }) {
   };
 
   const open = (lines) => { setAsking(lines); onAsking(!!lines); };
-
-  // One fetch per linked bank account, each added to the upload as a file. A
-  // refusal (already fetched, nothing in the period) is shown and the rest go on.
-  const fetchFromBank = async () => {
-    setFetching(true);
-    setError(null);
-    const problems = [];
-    for (const a of bankTargets) {
-      try { await imports.fetchFromBank(month, a.linkedAccountId); }
-      catch (err) { problems.push(`${a.label}: ${err.message}`); }
-    }
-    if (problems.length) setError(problems.join(" "));
-    await onChanged();
-    setFetching(false);
-  };
 
   const startReview = async () => {
     if (held.length === 0) { onReview(); return; }
@@ -359,12 +411,7 @@ function UploadStep({ review, month, onChanged, onReview, onAsking }) {
             onChange={(e) => { const list = [...e.target.files]; e.target.value = ""; hold(list); }} />
         </label>
         {bankTargets.length > 0 && (
-          <div className="upload-bank">
-            <button className="btn" onClick={fetchFromBank} disabled={fetching}>
-              <Icons.download size={15} /> {fetching ? "Fetching…" : "Fetch from bank"}
-            </button>
-            <span className="upload-foot-note">{bankTargets.map((a) => a.label).join(", ")}</span>
-          </div>
+          <BankFetch key={month} targets={bankTargets} month={month} onChanged={onChanged} onError={setError} />
         )}
         {error && <Alert className="upload-box-error">{error}</Alert>}
       </section>
