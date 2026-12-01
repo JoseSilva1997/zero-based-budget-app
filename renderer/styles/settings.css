@@ -43,9 +43,6 @@
 .settings-page-head { display: flex; align-items: flex-start; gap: var(--space-5); }
 .settings-page-head > .topbar { flex: 1; min-width: 0; }
 .icon-btn.settings-back { width: 34px; height: 34px; margin: 6px 0 0 -6px; color: var(--ink-2); }
-/* BankConnectionSection draws its own "Bank connection" heading, which the
-   page title already says. */
-.settings-bank > .section-head { display: none; }
 
 /* ---- the page's repeating row ------------------------------------------
    Setting() draws every labelled row on the screen: a title-and-prose column
@@ -175,7 +172,8 @@
 /* Spelled with the element, because select.btn in controls.css is (0,1,1) and
    reserves 26px on the right for the chevron it draws. These two selects sit
    in fixed 150px/130px tracks with a name beside them, so they take the
-   narrower gutter and let the chevron sit closer to the value. */
+   narrower gutter and let the chevron sit closer to the value. Hover keeps it:
+   select.btn's hover rule in controls.css does not restate the padding. */
 select.account-select { padding-right: var(--space-3); }
 
 /* ---- Data & backup: the chips in the tray -------------------------------
@@ -351,5 +349,25 @@ select.merge-select { width: 100%; }
 .bank-form { display: flex; flex-direction: column; gap: var(--space-4); width: 100%; max-width: 420px; }
 .bank-form .tinput { border: 1px solid var(--rule); border-radius: var(--radius-2xs); padding: var(--space-3) var(--space-4); width: 100%; }
 .bank-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
-.bank-links { display: flex; flex-direction: column; gap: var(--space-3); min-width: 260px; }
-.bank-link { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); }
+.bank-links { display: flex; flex-direction: column; min-width: 340px; }
+/* One bank account per line, a Ghost Rule between lines: rows that already
+   name themselves. */
+.bank-link { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); padding: var(--space-3) 0; }
+.bank-link + .bank-link { border-top: 1px solid var(--rule-faint); }
+.bank-links > .bank-actions { margin-top: var(--space-4); }
+/* While a write is out every control in the list is disabled, and looks it,
+   as the upload sheet's footers do. The busy Refresh button is the exception:
+   it holds full ink so its spinner reads. */
+.bank-links .btn:disabled:not([aria-busy="true"]), .tinput.bank-link-name:disabled { opacity: .4; pointer-events: none; }
+/* "Fetches into": sized to its value, so it keeps select.btn's full 26px
+   chevron gutter at rest and on hover alike (the narrow one ran "Don't fetch"
+   into the chevron), with one minimum width so the column lines up. */
+.bank-link-select { flex: none; min-width: 120px; }
+/* The bank account's name, editable in place: the 13px of a list row, not the
+   field's 14px, so it sits level with the btn-sm select beside it. Pulled
+   left by the field's own 8px so the resting text lines up with the prose
+   above. */
+.tinput.bank-link-name {
+  flex: 1; min-width: 0; font-size: var(--text-13);
+  margin-left: calc(-1 * var(--space-3)); text-overflow: ellipsis;
+}

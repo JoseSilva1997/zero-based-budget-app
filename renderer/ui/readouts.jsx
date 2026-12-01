@@ -93,4 +93,13 @@ function MiniBar({ actual, allocated }) {
   );
 }
 
-export { Tile, Stat, Avatar, DiffPill, MiniBar };
+/* ---- spinner ------------------------------------------------------------
+   A small turning ring for a control that is waiting on the main process,
+   drawn inside the button it belongs to and in that button's ink. It says
+   nothing to a screen reader: the button's own aria-busy does. With reduced
+   motion it holds still as a ring with one bright arc. */
+function Spinner() {
+  return <span className="spinner" aria-hidden="true" />;
+}
+
+export { Tile, Stat, Avatar, DiffPill, MiniBar, Spinner };

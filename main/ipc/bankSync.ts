@@ -10,7 +10,10 @@
    'bank-sync:refresh'  -> BankSyncStatus. Lists the accounts again.
    'bank-sync:link'     { key, accountId | null } -> BankSyncStatus. Which of
                           your accounts a bank account fetches into.
-   'bank-sync:forget'   -> BankSyncStatus. Removes the key and the links.
+   'bank-sync:rename'   { key, name } -> BankSyncStatus. The bank account's
+                          name in this app, kept with the links; an empty
+                          name restores BankSync's label.
+   'bank-sync:forget'   -> BankSyncStatus. Removes the key, names and links.
    'bank-sync:fetch'    { monthId, accountId, from? } -> ImportAddedFile. The
                           account's transactions from 'from' ("YYYY-MM-DD";
                           the 1st of the month when left out, never before
@@ -46,6 +49,8 @@ export function registerBankSyncIpc(): void {
   ipcMain.handle('bank-sync:refresh', () => guardAsync(async () => sync.refresh()));
   ipcMain.handle('bank-sync:link', (_e, p: { key: string; accountId: number | null }) =>
     guardAsync(async () => sync.link(String(p.key), p.accountId === null ? null : Number(p.accountId))));
+  ipcMain.handle('bank-sync:rename', (_e, p: { key: string; name: string }) =>
+    guardAsync(async () => sync.rename(String(p.key), String(p.name ?? ''))));
   ipcMain.handle('bank-sync:forget', () => guardAsync(async () => sync.forget()));
 
   ipcMain.handle('bank-sync:fetch', (_e, p: { monthId: number; accountId: number; from?: string | null }) =>

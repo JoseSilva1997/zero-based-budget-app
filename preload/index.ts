@@ -173,6 +173,8 @@ const api = {
   bankSyncRefresh: () => invoke<BankSyncStatus>('bank-sync:refresh'),
   bankSyncLink: (key: string, accountId: number | null) =>
     invoke<BankSyncStatus>('bank-sync:link', { key, accountId }),
+  bankSyncRename: (key: string, name: string) =>
+    invoke<BankSyncStatus>('bank-sync:rename', { key, name }),
   bankSyncForget: () => invoke<BankSyncStatus>('bank-sync:forget'),
   bankSyncFetch: (monthId: number, accountId: number, from?: string | null) =>
     invoke<ImportAddedFile>('bank-sync:fetch', { monthId, accountId, from: from ?? null }),

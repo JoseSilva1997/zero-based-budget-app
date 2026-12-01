@@ -143,10 +143,11 @@ app.whenReady().then(async () => {
     });
     {
       const secrets = { file: creds.secretsFile(dir), crypto: fakeCrypto() };
-      eq(creds.readSaved(secrets), { apiKey: null, accounts: [], links: {} }, 'nothing saved yet');
+      eq(creds.readSaved(secrets), { apiKey: null, accounts: [], links: {}, names: {} }, 'nothing saved yet');
       creds.writeSaved(secrets, { apiKey: KEY, accounts: [], links: { 1: 'b1/a1' } });
       eq(fs.readFileSync(secrets.file, 'latin1').includes('bsk_'), false, 'the key is not on disk in the clear');
       eq(creds.readSaved(secrets).apiKey, KEY, 'it reads back');
+      eq(creds.readSaved(secrets).names, {}, 'a file saved before names existed reads back with none');
       throws(() => creds.writeSaved({ ...secrets, crypto: fakeCrypto(false) }, { apiKey: KEY, accounts: [], links: {} }),
         'no keychain', 'nothing is written without a keychain');
       creds.clearSaved(secrets);
@@ -219,6 +220,55 @@ app.whenReady().then(async () => {
       sync.link('b1/a2', 3);
       st = await sync.saveKey(KEY);
       eq(st.accounts[0].linkedAccountId, 3, 'a new key keeps links it can still see');
+
+      /* renaming a bank account */
+      st = sync.rename('b1/a2', '  Rainy day pot  ');
+      eq([st.accounts[0].label, st.accounts[0].bankLabel], ['Rainy day pot', 'Example Bank Saver'],
+        'a rename is the label, trimmed; BankSync\'s own label is kept beside it');
+      eq(sync.status().accounts[0].label, 'Rainy day pot', 'the name is saved');
+      st = await sync.refresh();
+      eq(st.accounts[0].label, 'Rainy day pot', 'a refresh keeps the name');
+      st = await sync.saveKey(KEY);
+      eq(st.accounts[0].label, 'Rainy day pot', 'a new key keeps the name of an account it still sees');
+      st = sync.rename('b1/a2', '   ');
+      eq(st.accounts[0].label, 'Example Bank Saver', 'an empty name restores BankSync\'s label');
+      throws(() => sync.rename('b9/zz', 'Holiday'), 'no longer in BankSync', 'an unknown bank account cannot be renamed');
+      sync.rename('b1/a2', 'Rainy day pot');
+      const keep = accounts;
+      accounts = [];
+      await sync.refresh();
+      accounts = keep;
+      st = await sync.refresh();
+      eq(st.accounts[0].label, 'Example Bank Saver', 'the name goes with an account that went away');
+
+      st = sync.rename('b1/a2', 'x'.repeat(80));
+      eq(st.accounts[0].label.length, 60, 'a name is capped at 60 characters');
+
+      /* writes that land while BankSync is being asked are kept */
+      const deferred = () => { let release; const promise = new Promise((r) => { release = r; }); return { promise, release }; };
+      let gate = deferred();
+      api.accounts = async () => { await gate.promise; return accounts; };
+      const pending = sync.refresh();
+      sync.rename('b1/a2', 'Rainy day pot');
+      sync.link('b1/a2', 5);
+      gate.release();
+      st = await pending;
+      eq([st.accounts[0].label, st.accounts[0].linkedAccountId], ['Rainy day pot', 5],
+        'a rename and a link made during a refresh survive it');
+      gate = deferred();
+      const pendingKey = sync.saveKey(KEY);
+      sync.rename('b1/a2', 'Holiday fund');
+      gate.release();
+      st = await pendingKey;
+      eq(st.accounts[0].label, 'Holiday fund', 'a rename made while a new key is checked survives it');
+      gate = deferred();
+      const pendingAfterForget = sync.refresh();
+      sync.forget();
+      gate.release();
+      await rejects(pendingAfterForget, 'removed', 'a refresh that ends after the key was removed does not bring it back');
+      eq(sync.status().hasKey, false, 'the key stays removed');
+      api.accounts = async () => accounts;
+      st = await sync.saveKey(KEY);
 
       st = sync.forget();
       eq([st.hasKey, st.accounts.length], [false, 0], 'forget removes the key and the links');

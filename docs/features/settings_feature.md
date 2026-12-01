@@ -39,7 +39,8 @@ stateDiagram-v2
 - Each row is a real `<button>`, and the back arrow is a button named "Back to Settings". When a category opens, focus moves to the back arrow; when it closes, focus goes back to the category's row. After a mouse click that focus is set with `focusVisible: false`, so only keyboard users see the focus ring (a click has a click count above 0; Enter and Space leave it at 0).
 - The currency symbols are `$`, `£` and `€`: `CURRENCIES` in `renderer/Settings.jsx` and `CURRENCY_SYMBOLS` in `database/repositories/meta.ts`. `readCurrency` (used by `loadBootstrap`) reads anything else stored, such as a ¥, ₹, C$ or A$ picked before those were retired, as `$`, and leaves the row until the next pick overwrites it. `settings:update` refuses a symbol outside the three before writing anything.
 - `main.jsx` keys `SettingsScreen` by a counter that goes up on every trip to Settings, so the screen remounts and starts on the hub even when Settings is already the open tab.
-- `BankConnectionSection` draws its own "Bank connection" heading. On its category page it sits in `.settings-bank`, which hides that heading, because the page title already says it.
+- `BankConnectionSection` draws no heading of its own: its category page's title already says "Bank connection". (It used to draw one, which a `.settings-bank` CSS rule hid; both went on 2026-12-01.)
+- The funding accounts' type and owner selects (`select.account-select`) keep their narrow chevron gutter under the mouse too, so hovering one no longer shifts its value. The fix is in controls.css (the 26px gutter of `select.btn` is set at rest only), so it holds for every select.
 
 ## Where the code lives
 
@@ -70,3 +71,4 @@ stateDiagram-v2
 | 2026-12-01 | staging | Feature doc introduced. Settings opens on a hub of categories; each category has its own page with a back arrow. |
 | 2026-12-01 | staging | The currency symbol is one of $, £ or € only; ¥, ₹, C$ and A$ are gone. A stored retired symbol shows and works as $, and `settings:update` refuses any other symbol. |
 | 2026-12-01 | staging | The Categories page folds each group under its heading, with Collapse all / Expand all at the top. |
+| 2026-12-01 | staging | The bank connection page's own heading is gone rather than hidden by CSS; the funding-account selects keep their padding on hover. |

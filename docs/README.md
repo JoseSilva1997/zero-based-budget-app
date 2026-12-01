@@ -37,6 +37,7 @@ New to the codebase? Read the **feature** docs first; they explain a whole featu
 | 2026-12-01 | Fetch from bank: start date and accounts | Bank connection | [decisions](key-decisions/2026-12-01-bank-fetch-window_decisions.md) |
 | 2026-12-01 | Settings opens on a hub of categories | Settings | [decisions](key-decisions/2026-12-01-settings-hub_decisions.md) |
 | 2026-12-01 | Statements and Fetch from bank side by side | Upload transactions, Bank connection | [decisions](key-decisions/2026-12-01-upload-two-columns_decisions.md) |
+| 2026-12-01 | Where a bank account's own name is kept | Bank connection | [decisions](key-decisions/2026-12-01-bank-account-names_decisions.md) |
 
 ### Pull requests (until 2026-10-30)
 

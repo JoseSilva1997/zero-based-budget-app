@@ -805,13 +805,7 @@ function SettingsScreen({ state, dispatch, currency, toast }) {
           </Setting>
         </div>
       );
-      /* BankConnectionSection draws its own "Bank connection" heading, which
-         this page's title already says; .settings-bank hides that one. */
-      case "bank": return (
-        <div className="settings-bank">
-          <BankConnectionSection accounts={s.accounts || []} toast={toast} />
-        </div>
-      );
+      case "bank": return <BankConnectionSection accounts={s.accounts || []} toast={toast} />;
       case "shortcuts": return <ShortcutsSection />;
       default: return null;
     }

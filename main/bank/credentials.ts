@@ -1,8 +1,8 @@
 /* ============================================================
    Where the bank connection's secrets live.
 
-   The BankSync API key, the accounts it last saw and which of your accounts
-   each one fetches into are kept in userData/bank-connection.bin, encrypted
+   The BankSync API key, the accounts it last saw, the names you gave them
+   and which of your accounts each one fetches into are kept in userData/bank-connection.bin, encrypted
    with the operating system's keychain through Electron's safeStorage. They
    are NOT in the SQLite file: backups copy that file, and the cloud backup
    folder copies the backups, so a key in the database would leave the
@@ -32,9 +32,13 @@ export interface Saved {
   accounts: BsAccount[];
   /** House Budget account id -> BankSync account key ("bankId/accountId"). */
   links: Record<string, string>;
+  /** BankSync account key -> the name the user gave it, shown instead of
+   *  BankSync's own label. Optional: files saved before renaming existed
+   *  have none. */
+  names?: Record<string, string>;
 }
 
-const empty = (): Saved => ({ apiKey: null, accounts: [], links: {} });
+const empty = (): Saved => ({ apiKey: null, accounts: [], links: {}, names: {} });
 
 export function secretsFile(userData: string): string {
   return path.join(userData, 'bank-connection.bin');
@@ -47,7 +51,7 @@ export function readSaved(s: Secrets): Saved {
   }
   try {
     const parsed = JSON.parse(s.crypto.decrypt(fs.readFileSync(s.file))) as Partial<Saved>;
-    return { apiKey: parsed.apiKey ?? null, accounts: parsed.accounts ?? [], links: parsed.links ?? {} };
+    return { apiKey: parsed.apiKey ?? null, accounts: parsed.accounts ?? [], links: parsed.links ?? {}, names: parsed.names ?? {} };
   } catch {
     throw new Error('The saved bank connection could not be read. Remove it in Settings and add the key again.');
   }

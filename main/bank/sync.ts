@@ -69,18 +69,34 @@ export function monthWindow(
   return { earliest, from: s, to };
 }
 
+/** The longest name a bank account takes (the field's maxLength says the same). */
+export const NAME_MAX = 60;
+
+/** The names of the bank accounts still seen; the rest go with their account. */
+const keepSeen = (names: Record<string, string> | undefined, seen: Set<string>): Record<string, string> =>
+  Object.fromEntries(Object.entries(names ?? {}).filter(([k]) => seen.has(k)));
+
+/** 's' with a new account list: links and names to accounts no longer seen go. */
+const withAccounts = (s: Saved, accounts: BsAccount[]): Saved => {
+  const seen = new Set(accounts.map((a) => a.key));
+  const links = Object.fromEntries(Object.entries(s.links).filter(([, k]) => seen.has(k)));
+  return { ...s, accounts, links, names: keepSeen(s.names, seen) };
+};
+
 export function createBankSync(deps: SyncDeps) {
   const saved = (): Saved => readSaved(deps.secrets);
 
   function status(): BankSyncStatus {
     const encryptionAvailable = deps.secrets.crypto.isAvailable();
-    const s: Saved = encryptionAvailable ? saved() : { apiKey: null, accounts: [], links: {} };
+    const s: Saved = encryptionAvailable ? saved() : { apiKey: null, accounts: [], links: {}, names: {} };
     const linked = new Map(Object.entries(s.links).map(([acct, key]) => [key, Number(acct)]));
+    const names = s.names ?? {};
     return {
       encryptionAvailable,
       hasKey: !!s.apiKey,
       accounts: s.accounts.map((a) => ({
-        key: a.key, label: label(a), currency: a.currency, linkedAccountId: linked.get(a.key) ?? null,
+        key: a.key, label: names[a.key] || label(a), bankLabel: label(a),
+        currency: a.currency, linkedAccountId: linked.get(a.key) ?? null,
       })),
     };
   }
@@ -95,22 +111,26 @@ export function createBankSync(deps: SyncDeps) {
       throw new Error('This computer has no keychain to keep the key in, so it was not saved.');
     }
     const accounts = await deps.client(key).accounts();
+    // Read after the await, not before: a rename or link made while BankSync
+    // was being asked is in the file now and must not be written over.
     const old = saved();
-    // Links survive a new key for the accounts it still sees.
-    const seen = new Set(accounts.map((a) => a.key));
-    const links = Object.fromEntries(Object.entries(old.links).filter(([, k]) => seen.has(k)));
-    writeSaved(deps.secrets, { apiKey: key, accounts, links });
+    // Links and names survive a new key for the accounts it still sees.
+    writeSaved(deps.secrets, { ...withAccounts(old, accounts), apiKey: key });
     return status();
   }
 
   /** Asks BankSync for the accounts again (a bank added or reconnected). */
   async function refresh(): Promise<BankSyncStatus> {
+    const before = saved();
+    if (!before.apiKey) throw new Error('Add your BankSync API key first.');
+    const accounts = await deps.client(before.apiKey).accounts();
+    // Merged onto the file as it is now (see saveKey). A key removed or
+    // replaced meanwhile wins: this answer belongs to the old one.
     const s = saved();
-    if (!s.apiKey) throw new Error('Add your BankSync API key first.');
-    const accounts = await deps.client(s.apiKey).accounts();
-    const seen = new Set(accounts.map((a) => a.key));
-    const links = Object.fromEntries(Object.entries(s.links).filter(([, k]) => seen.has(k)));
-    writeSaved(deps.secrets, { ...s, accounts, links });
+    if (s.apiKey !== before.apiKey) {
+      throw new Error('The key was removed or replaced while the list was refreshing, so the list was not changed.');
+    }
+    writeSaved(deps.secrets, withAccounts(s, accounts));
     return status();
   }
 
@@ -124,7 +144,19 @@ export function createBankSync(deps: SyncDeps) {
     return status();
   }
 
-  /** Forgets the key, the accounts and the links. */
+  /** Names a bank account in this app; an empty name goes back to
+   *  BankSync's own label. */
+  function rename(key: string, name: string): BankSyncStatus {
+    const s = saved();
+    if (!s.accounts.some((a) => a.key === key)) throw new Error('That bank account is no longer in BankSync. Refresh the list.');
+    const names = { ...(s.names ?? {}) };
+    const n = String(name ?? '').trim().slice(0, NAME_MAX).trim();
+    if (n) names[key] = n; else delete names[key];
+    writeSaved(deps.secrets, { ...s, names });
+    return status();
+  }
+
+  /** Forgets the key, the accounts, the names and the links. */
   function forget(): BankSyncStatus {
     clearSaved(deps.secrets);
     return status();
@@ -142,5 +174,5 @@ export function createBankSync(deps: SyncDeps) {
     return toParsedRows(await deps.client(s.apiKey).transactions(acct.bankId, acct.accountId, from, to));
   }
 
-  return { status, saveKey, refresh, link, forget, fetchRows };
+  return { status, saveKey, refresh, link, rename, forget, fetchRows };
 }

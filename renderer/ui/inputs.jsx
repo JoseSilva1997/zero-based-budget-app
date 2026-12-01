@@ -184,12 +184,12 @@ function DayField({ date, monthId, onCommit, onEnter, inputRef, autoFocus = fals
 /* No `style` prop on any of the three fields in this file: static rules belong
    in a class. Inline styling is reserved for values only known at runtime,
    which is what Avatar's own style is (its size prop and its member's colour). */
-function TextInline({ value, onCommit, className = "", placeholder = "", col, label, allowEmpty = false }) {
+function TextInline({ value, onCommit, className = "", placeholder = "", col, label, allowEmpty = false, disabled, maxLength }) {
   const [txt, setTxt] = useState(value);
   useEffect(() => { setTxt(value); }, [value]);
   return (
     <input className={`tinput ${className}`} value={txt} placeholder={placeholder}
-      data-col={col} aria-label={label}
+      data-col={col} aria-label={label} disabled={disabled} maxLength={maxLength}
       onChange={(e) => setTxt(e.target.value)}
       onBlur={() => onCommit(allowEmpty ? txt.trim() : txt.trim() || value)}
       onKeyDown={(e) => {

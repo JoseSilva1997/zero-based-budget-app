@@ -35,6 +35,21 @@
 .btn-sm { padding: 6px 10px; font-size: var(--text-12); }
 .btn-danger { color: var(--breach-ink); }
 .btn-danger:hover { background: var(--breach-soft); border-color: transparent; }
+/* Spinner(): a ring in the ink of the button it sits in, a quarter of it at
+   full strength. 12px, level with a .btn-sm's 12px label. Reduced motion
+   (motion.css) stops it as a still ring with one bright arc. */
+.spinner {
+  display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, currentColor 28%, transparent); border-top-color: currentColor;
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+/* A busy button keeps its size: its label (in a .btn-label) stays in the box
+   but hidden, and the spinner sits centred over it. The button carries an
+   aria-label, since hidden text drops out of its accessible name. */
+.btn[aria-busy="true"] { position: relative; cursor: progress; }
+.btn[aria-busy="true"] > .btn-label { visibility: hidden; }
+.btn[aria-busy="true"] > .spinner { position: absolute; inset: 0; margin: auto; }
 .icon-btn {
   width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
   border: 1px solid transparent; background: transparent; color: var(--muted);
@@ -56,12 +71,17 @@
    all of which are dark. The hover selectors are spelled out because
    .tinput:hover sets `background` as a shorthand and would otherwise wipe the
    chevron off.
+   The 26px chevron gutter is set at rest only, in its own rule. The hover
+   selectors weigh (0,2,1), so a gutter restated there beat every narrower one
+   a screen sets (.account-select, .hist-cmp-sel) and a select sized to its
+   value grew 18px wider under the mouse. Nothing on hover touches padding, so
+   the resting value holds.
    The funding-account chip's select is excluded on purpose: it is stretched
    invisible across the chip and has to stay that way. */
+select.btn, select.tinput, select.sel { padding-right: 26px; }
 select.btn, select.tinput, select.sel,
 select.btn:hover, select.tinput:hover, select.sel:hover {
   -webkit-appearance: none; appearance: none;
-  padding-right: 26px;
   background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%2394949f' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 7px center;

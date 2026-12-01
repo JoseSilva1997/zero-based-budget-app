@@ -737,6 +737,9 @@ export interface BankSyncStatus {
   /** False when the computer has no keychain: nothing can be saved. */
   encryptionAvailable: boolean;
   hasKey: boolean;
-  /** The accounts the key could read when last asked. */
-  accounts: Array<{ key: string; label: string; currency: string | null; linkedAccountId: number | null }>;
+  /** The accounts the key could read when last asked. 'label' is the name
+   *  the user gave the account, or else 'bankLabel', BankSync's own. */
+  accounts: Array<{
+    key: string; label: string; bankLabel: string; currency: string | null; linkedAccountId: number | null;
+  }>;
 }

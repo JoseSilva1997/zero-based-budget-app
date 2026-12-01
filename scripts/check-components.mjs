@@ -77,6 +77,7 @@ const OWNED = {
   avatar: "Avatar",
   "pill-diff": "DiffPill", "pill-diff-ontrack": "DiffPill", "pill-diff-breach": "DiffPill",
   "mini-bar": "MiniBar", "mini-bar-fill": "MiniBar",
+  spinner: "Spinner",
 
   "field-wrap": "MoneyInput",
   "field-chip": "FieldChip", "field-chip-tight": "FieldChip",

@@ -251,8 +251,8 @@ app.whenReady().then(async () => {
     });
     fs.writeFileSync(
       path.join(outDir, 'index.html'),
-      // The Settings stylesheet is linked so the hidden bank heading is
-      // really hidden (the check reads layout, not class names).
+      // The Settings stylesheet is linked so the title check reads real
+      // layout: a heading hidden by CSS would not count as repeated.
       `<!DOCTYPE html><html><head><link rel="stylesheet" href="${require('url').pathToFileURL(path.join(root, 'renderer/styles/settings.css')).href}"></head>` +
         '<body><div id="root"></div><script src="suite.js"></script></body></html>',
       'utf8'
