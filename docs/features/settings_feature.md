@@ -18,7 +18,7 @@ Settings used to be one long page: General, Appearance, Household members, Fundi
 | General | Currency symbol ($, £ or €); Updates; the app version line |
 | Appearance | Theme |
 | Household | Household members; Funding accounts |
-| Categories | Archive and merge categories (see [categories](categories_feature.md)) |
+| Categories | Archive and merge categories, folded by group or all at once (see [categories](categories_feature.md)) |
 | Data & backup | Manual backup, automatic backups, cloud backup folder, restore, data folder |
 | Bank connection | BankSync key and account links (see [bank connection](bank-connection_feature.md)). Listed only when the app offers it. |
 | Shortcuts | Menu shortcuts and in-app keys |
@@ -69,3 +69,4 @@ stateDiagram-v2
 |---|---|---|
 | 2026-12-01 | staging | Feature doc introduced. Settings opens on a hub of categories; each category has its own page with a back arrow. |
 | 2026-12-01 | staging | The currency symbol is one of $, £ or € only; ¥, ₹, C$ and A$ are gone. A stored retired symbol shows and works as $, and `settings:update` refuses any other symbol. |
+| 2026-12-01 | staging | The Categories page folds each group under its heading, with Collapse all / Expand all at the top. |

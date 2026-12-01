@@ -15,6 +15,7 @@ A budget line such as "Groceries" recurs every month, but the app used to store 
 - **Settings → Categories** lists every category with its usage, and lets you:
   - **archive** one (hidden from pickers and new months, history kept)
   - **merge** one into another (the impact is shown first, and a backup is taken before writing)
+  - **fold** a group: its heading is a button that hides or shows that group's categories, and a folded heading shows how many it holds. **Collapse all** at the top folds every group and becomes **Expand all**. Every group starts open each time the page opens; folding is not saved, and a group stays folded across an archive or a merge.
 
 ## How it works
 
@@ -100,3 +101,4 @@ Existing databases were converted by migration 8, which runs after an automatic 
 |---|---|---|
 | 2026-10-18 | #32 | Feature introduced. |
 | 2026-11-29 | staging | Renaming or moving a line an earlier month has asks "From this month on" or "Every month"; the first splits the category at that month. |
+| 2026-12-01 | staging | Settings → Categories folds by group (each heading is a disclosure that shows the group's count while folded) or all at once (Collapse all / Expand all). |

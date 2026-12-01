@@ -318,13 +318,21 @@ function CloudFolderSetting({ lastBackup, toast }) {
 
    A merge is staged like a restore: pick where to, read what will move (the
    preview writes nothing), then confirm. The main process backs the database
-   up before it merges, and that backup is the only undo. */
+   up before it merges, and that backup is the only undo.
+
+   Each group folds under its heading (a disclosure button that, folded, says
+   how many categories it holds), and "Collapse all" folds the lot, so a long
+   list can be walked a group at a time. Folding is a view of this visit
+   only: it starts open and is not saved, and it is kept by group id, so a
+   group stays as it was across an archive or a merge that reloads the list. */
 function CategoriesSection() {
   const { categories, previewMerge, dispatch, toast } = useStore();
   const [list, setList] = useState(null); // null while loading
   const [failed, setFailed] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [merging, setMerging] = useState(null); // the source category
+  const [folded, setFolded] = useState(() => new Set()); // group ids folded away
+  const idBase = React.useId();
 
   const load = async () => {
     try { setList(await categories()); setFailed(false); }
@@ -345,6 +353,14 @@ function CategoriesSection() {
     const g = groups.find((x) => x.id === c.groupId);
     if (g) g.cats.push(c); else groups.push({ id: c.groupId, name: c.groupName, cats: [c] });
   });
+
+  const anyOpen = groups.some((g) => !folded.has(g.id));
+  const toggleGroup = (id) => setFolded((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const foldAll = () => setFolded(anyOpen ? new Set(groups.map((g) => g.id)) : new Set());
 
   const setArchived = async (c, archived) => {
     const res = await dispatch({ type: "setCategoryArchived", id: c.id, archived });
@@ -368,34 +384,58 @@ function CategoriesSection() {
       {list && !failed && rows.length === 0 && (
         <div className="set-row sc-failed">No categories yet. They appear as you add items to a month.</div>
       )}
-      {groups.map((g) => (
-        <div key={g.id} className="cat-group">
-          <div className="eyebrow cat-group-title">{g.name}</div>
-          {g.cats.map((c) => (
-            <div key={c.id} className={cx("cat-row", c.archived && "is-archived")}>
-              <div className="cat-text">
-                <div className="cat-name truncate">{c.name}</div>
-                <div className="cat-usage">
-                  {c.archived && "Archived · "}
-                  {plural(c.lines, "month", "months")} · {plural(c.entries, "entry", "entries")}
-                </div>
-              </div>
-              <div className="row-actions cat-actions">
-                {rows.length > 1 && (
-                  <button className="btn btn-sm btn-ghost" aria-label={`Merge ${label(c)} into another category`}
-                    onClick={() => setMerging(c)}>
-                    <Icons.merge size={14} /> Merge…
-                  </button>
-                )}
-                <button className="btn btn-sm btn-ghost" aria-label={`${c.archived ? "Unarchive" : "Archive"} ${label(c)}`}
-                  onClick={() => setArchived(c, !c.archived)}>
-                  {c.archived ? "Unarchive" : "Archive"}
-                </button>
-              </div>
-            </div>
-          ))}
+      {groups.length > 0 && (
+        <div className="cat-tools">
+          <button type="button" className="btn btn-sm btn-ghost btn-quiet" onClick={foldAll}>
+            {anyOpen ? "Collapse all" : "Expand all"}
+          </button>
         </div>
-      ))}
+      )}
+      {groups.map((g) => {
+        const open = !folded.has(g.id);
+        const regionId = `${idBase}-group-${g.id}`;
+        return (
+          <div key={g.id} className={cx("cat-group", !open && "is-folded")}>
+            <h2 className="cat-group-head">
+              <button type="button" className={cx("cat-group-title eyebrow", open && "is-open")}
+                aria-expanded={open} aria-controls={regionId} onClick={() => toggleGroup(g.id)}>
+                <Icons.right size={13} className="cat-group-caret" />
+                <span className="truncate">{g.name}</span>
+                {!open && (
+                  <span className="cat-group-count">
+                    {g.cats.length}<span className="sr-only"> {g.cats.length === 1 ? "category" : "categories"}</span>
+                  </span>
+                )}
+              </button>
+            </h2>
+            <div id={regionId} className="cat-group-rows" hidden={!open}>
+              {g.cats.map((c) => (
+                <div key={c.id} className={cx("cat-row", c.archived && "is-archived")}>
+                  <div className="cat-text">
+                    <div className="cat-name truncate">{c.name}</div>
+                    <div className="cat-usage">
+                      {c.archived && "Archived · "}
+                      {plural(c.lines, "month", "months")} · {plural(c.entries, "entry", "entries")}
+                    </div>
+                  </div>
+                  <div className="row-actions cat-actions">
+                    {rows.length > 1 && (
+                      <button className="btn btn-sm btn-ghost" aria-label={`Merge ${label(c)} into another category`}
+                        onClick={() => setMerging(c)}>
+                        <Icons.merge size={14} /> Merge…
+                      </button>
+                    )}
+                    <button className="btn btn-sm btn-ghost" aria-label={`${c.archived ? "Unarchive" : "Archive"} ${label(c)}`}
+                      onClick={() => setArchived(c, !c.archived)}>
+                      {c.archived ? "Unarchive" : "Archive"}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
       {archivedCount > 0 && (
         <div className="set-row set-row-add">
           <button className="btn btn-sm btn-ghost btn-quiet" aria-expanded={showArchived}
