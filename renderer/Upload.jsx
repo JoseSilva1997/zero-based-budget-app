@@ -241,7 +241,9 @@ function AssignDialog({ held, review, month, onSent, onChanged, onCancel, onDone
 }
 
 /* ---- fetch from the bank ------------------------------------------------
-   Under the drop zone, for the bank accounts linked in Settings. The start
+   The box's right column, beside the drop zone, for the bank accounts linked
+   in Settings. With none linked it is still drawn, greyed, with a line saying
+   where to link one, and Fetch is off. The start
    date is the month's 1st to begin with and can reach back to the 1st of the
    month before; the end is fixed, the month's last day or today if sooner. When the
    month's 1st comes after today the start is today. A start typed outside
@@ -251,6 +253,7 @@ function AssignDialog({ held, review, month, onSent, onChanged, onCancel, onDone
    refusal (already fetched, nothing in the period) is said with its account's
    label and the rest go on. */
 function BankFetch({ targets, month, onChanged, onError }) {
+  const none = targets.length === 0;
   const { imports } = useStore();
   const win = fetchWindow(month);
   const [from, setFrom] = useState(win.from);
@@ -284,7 +287,7 @@ function BankFetch({ targets, month, onChanged, onError }) {
         <span className="upload-bank-word">From</span>
         <input type="date" className={cx("tinput tray upload-bank-date", !fromOk && "is-invalid")} aria-label="Fetch from"
           aria-invalid={!fromOk || undefined} aria-describedby={fromOk ? undefined : "upload-bank-range"}
-          value={from} min={win.min} max={win.to} onChange={(e) => setFrom(e.target.value)} />
+          disabled={none} value={from} min={win.min} max={win.to} onChange={(e) => setFrom(e.target.value)} />
         <span className="upload-bank-word">to {shortDate(win.to)}</span>
       </div>
       {!fromOk && (
@@ -292,16 +295,23 @@ function BankFetch({ targets, month, onChanged, onError }) {
           Choose a start from {shortDate(win.min)} to {shortDate(win.to)}.
         </span>
       )}
-      <div className="upload-bank-accounts" role="group" aria-label="Bank accounts to fetch">
-        {targets.map((a) => (
-          <label key={a.key} className="upload-bank-account">
-            <input type="checkbox" className="upload-tick" checked={!unticked.has(a.key)}
-              aria-label={`Fetch ${a.label}`} onChange={() => toggle(a.key)} />
-            <span className="truncate" title={a.label}>{a.label}</span>
-          </label>
-        ))}
-      </div>
-      <button className="btn upload-bank-go" onClick={run} disabled={fetching || chosen.length === 0 || !fromOk}>
+      {none ? (
+        <p id="upload-bank-none" className="upload-bank-none" data-bank-none>
+          No bank account is linked. Link one in Settings, under Bank connection.
+        </p>
+      ) : (
+        <div className="upload-bank-accounts" role="group" aria-label="Bank accounts to fetch">
+          {targets.map((a) => (
+            <label key={a.key} className="upload-bank-account">
+              <input type="checkbox" className="upload-tick" checked={!unticked.has(a.key)}
+                aria-label={`Fetch ${a.label}`} onChange={() => toggle(a.key)} />
+              <span className="truncate" title={a.label}>{a.label}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      <button className="btn upload-bank-go" onClick={run} disabled={fetching || chosen.length === 0 || !fromOk}
+        aria-describedby={none ? "upload-bank-none" : undefined}>
         <Icons.download size={15} /> {fetching ? "Fetching…" : "Fetch from bank"}
       </button>
     </div>
@@ -309,11 +319,17 @@ function BankFetch({ targets, month, onChanged, onError }) {
 }
 
 /* ---- the upload step: one box for every statement ----------------------
-   Files dropped on the box, or chosen from its picker, are held here and
-   listed in it, not sent: which account each is for is asked once, for all
-   of them, when Review is pressed (AssignDialog). The files already in the
-   month's upload are listed above them with the account they went to, and
-   can still be removed. Review with nothing held goes straight on. */
+   Two columns under one list of files: statements on the left, Fetch from
+   bank on the right (BankFetch; only when the bridge has a bank connection,
+   else the drop zone takes the width). Files dropped on the box, or chosen
+   from its picker, are held here and listed in it, not sent: which account
+   each is for is asked once, for all of them, when Review is pressed
+   (AssignDialog). The files already in the month's upload, dropped or
+   fetched, are listed with them, across both columns, with the account they
+   went to, and can still be removed. Review with nothing held goes straight
+   on. */
+const NO_BANK = { encryptionAvailable: true, hasKey: false, accounts: [] };
+
 function UploadStep({ review, month, onChanged, onReview, onAsking }) {
   const { imports } = useStore();
   const [held, setHeld] = useState([]);
@@ -323,15 +339,20 @@ function UploadStep({ review, month, onChanged, onReview, onAsking }) {
   // The held files with their starting account while the dialog is open.
   const [asking, setAsking] = useState(null);
   const [reading, setReading] = useState(false);
-  // The bank connection's linked accounts, when there are any to fetch.
-  const [bank, setBank] = useState(null);
+  // The bank connection's status; null only when the bridge has no bank
+  // connection, and then there is no fetch column at all. Until it is read,
+  // or when it cannot be (a damaged key file), it is "nothing linked", so the
+  // box opens split and the column shows greyed rather than vanishing.
+  const [bank, setBank] = useState(() => (imports.canFetchFromBank() ? NO_BANK : null));
   useEffect(() => {
     let live = true;
     imports.bankStatus()
       .then((st) => { if (live) setBank(st); })
-      .catch(() => { if (live) setBank(null); });
+      .catch(() => { if (live) setBank(imports.canFetchFromBank() ? NO_BANK : null); });
     return () => { live = false; };
   }, [imports]);
+  // review.accounts is every account in the app, so this only drops a link
+  // left pointing at an account deleted since: there is nothing to fetch into.
   const bankTargets = bank && bank.hasKey
     ? bank.accounts.filter((a) => a.linkedAccountId != null
         && review.accounts.some((e) => Number(e.account.id) === a.linkedAccountId))
@@ -376,7 +397,7 @@ function UploadStep({ review, month, onChanged, onReview, onAsking }) {
 
   return (
     <>
-      <section className="panel upload-box" data-upload-box aria-label="Statements">
+      <section className="panel upload-box" data-upload-box aria-label="Add transactions">
         {total > 0 && (
           <ul className="upload-files">
             {inBatch.map((f) => (
@@ -400,19 +421,27 @@ function UploadStep({ review, month, onChanged, onReview, onAsking }) {
             ))}
           </ul>
         )}
-        <label className={cx("upload-drop", over && "is-over")}
-          onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-          onDragLeave={() => setOver(false)}
-          onDrop={(e) => { e.preventDefault(); setOver(false); hold([...e.dataTransfer.files]); }}>
-          <Icons.upload size={18} />
-          <span>Drop CSV statements here, or</span>
-          <span className="btn btn-sm upload-choose">Choose files</span>
-          <input type="file" multiple accept=".csv,text/csv" className="sr-only"
-            onChange={(e) => { const list = [...e.target.files]; e.target.value = ""; hold(list); }} />
-        </label>
-        {bankTargets.length > 0 && (
-          <BankFetch key={month} targets={bankTargets} month={month} onChanged={onChanged} onError={setError} />
-        )}
+        <div className={cx("upload-sources", bank && "is-split")}>
+          <div className="upload-source" data-upload-statements>
+            {bank && <h3 className="eyebrow upload-source-title">Statements</h3>}
+            <label className={cx("upload-drop", over && "is-over")}
+              onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+              onDragLeave={() => setOver(false)}
+              onDrop={(e) => { e.preventDefault(); setOver(false); hold([...e.dataTransfer.files]); }}>
+              <Icons.upload size={18} />
+              <span>Drop CSV statements here, or</span>
+              <span className="btn btn-sm upload-choose">Choose files</span>
+              <input type="file" multiple accept=".csv,text/csv" className="sr-only"
+                onChange={(e) => { const list = [...e.target.files]; e.target.value = ""; hold(list); }} />
+            </label>
+          </div>
+          {bank && (
+            <div className={cx("upload-source upload-bank-side", bankTargets.length === 0 && "is-disabled")} data-bank-side>
+              <h3 className="eyebrow upload-source-title">Fetch from bank</h3>
+              <BankFetch key={month} targets={bankTargets} month={month} onChanged={onChanged} onError={setError} />
+            </div>
+          )}
+        </div>
         {error && <Alert className="upload-box-error">{error}</Alert>}
       </section>
       <div className="upload-foot">

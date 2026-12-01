@@ -74,4 +74,9 @@
   .month-title .mo, .page-title { font-size: var(--text-28); }
   .find-bar { right: 20px; }
   .app.find-open .main-inner { padding-top: 76px; }
+  /* The upload box's two ways in stack, Fetch from bank under the drop zone,
+     and the hairline between them turns to run across. */
+  .upload-sources.is-split { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-5); }
+  .upload-sources.is-split > .upload-source:first-child { padding-right: 0; }
+  .upload-bank-side { padding-left: 0; padding-top: var(--space-5); border-left: 0; border-top: 1px solid var(--rule); }
 }

@@ -574,6 +574,7 @@ export function StoreProvider({ children }) {
     /* The bank connection (main/ipc/bankSync.ts): its linked accounts, and a
        month's transactions, from a chosen start date ("YYYY-MM-DD"; the
        month's 1st when none), fetched into the upload like a statement. */
+    canFetchFromBank: () => can('bankSyncStatus'),
     bankStatus: async () => (can('bankSyncStatus') ? api.bankSyncStatus() : null),
     fetchFromBank: (key, accountId, from) => api.bankSyncFetch(idForKey(key), Number(accountId), from || null),
     /* An account's bank, chosen or named on its file's line in the "which

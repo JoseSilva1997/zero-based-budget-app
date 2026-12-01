@@ -8,9 +8,9 @@ Every actual entry used to be typed by hand: a month of spending across several 
 
 ## What it does
 
-- **Upload transactions** in Month Budget opens a large overlay with one drop zone. You drop (or choose) the CSV statements downloaded from the bank, as many as you like, for any of your accounts. They are held in the box, not sent yet.
+- **Upload transactions** in Month Budget opens a large overlay with one box, split down the middle by a hairline: **Statements** on the left, one drop zone, and **Fetch from bank** on the right (see [bank connection](bank-connection_feature.md); the drop zone takes the whole width when the app has no bank connection). Under 1024px wide (reached through the View menu's zoom) the two stack, the fetch under the drop zone. You drop (or choose) the CSV statements downloaded from the bank, as many as you like, for any of your accounts. They are held in the box, not sent yet.
 - **Which account.** Pressing **Review** asks, in one dialog, which account each held file is for. Where the file makes it clear, its account is already chosen: the one account whose bank reads the file and, where the file names its account number (Lloyds, NatWest), whose number it is; for Monzo and Revolut, which name no account, the one account on that bank. **Add and review** sends them in order. A refusal ("This is the statement for ••1234, not Joint.") is said on that file's line; an account with no bank yet sets its bank up on that line, and the file is sent again. Once every file is in, the review opens.
-- The files already in the month's upload are listed in the box with their account, and can still be removed. Review with no file held goes straight to the review.
+- The files already in the month's upload, dropped or fetched, are listed across the top of the box over both columns, with their account, and can still be removed. Review with no file held goes straight to the review.
 - Supported banks: **Monzo, Lloyds, Revolut, NatWest**. Monzo's shorter export (ID, Created, Title...) is read too, and a Lloyds export with only some of its columns chosen.
 - The app reads every transaction and suggests a category, learning from earlier uploads. It flags anything that needs attention:
   - possible duplicates of entries you already typed
@@ -110,6 +110,7 @@ stateDiagram-v2
 5. [Refunds and money back](../key-decisions/2026-10-31-refunds_decisions.md): money in is matched to its purchase and netted, or kept as money back.
 6. [Previous-month dates](../key-decisions/2026-11-29-previous-month-dates_decisions.md): a month takes rows dated in the month before.
 7. [One drop zone](../key-decisions/2026-11-29-single-drop-zone_decisions.md): every statement goes in one box, and each file's account is chosen in one dialog at Review.
+8. [Statements and Fetch from bank side by side](../key-decisions/2026-12-01-upload-two-columns_decisions.md): the box's two ways in as two columns, the fetch shown greyed when nothing is linked.
 
 ## Changelog
 
@@ -135,3 +136,4 @@ stateDiagram-v2
 | 2026-11-29 | staging | A row dated in the month before counts as in the month: no "Outside this month" chip, ticked like any other. Entries keep that date in the month view ("30 Oct"), and the day field can set it. |
 | 2026-11-29 | staging | One drop zone for every statement instead of one per account; each file's account is chosen in one dialog at Review, pre-selected where the file makes it clear, with bank setup on the file's line. New channel `import:guessAccount`. |
 | 2026-11-29 | staging | The drop zone is three times taller (201px), an easier target for a dragged file. |
+| 2026-12-01 | staging | The box puts Statements and Fetch from bank side by side, split down the middle, stacked under 1024px; the file list runs across both. |

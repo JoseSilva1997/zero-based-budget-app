@@ -20,7 +20,11 @@
      - every decision (name, category, transfer, tick, "Same as existing")
        goes through importUpdateRow and the review is read again;
      - the over-plan line is computed locally, Confirm imports and refreshes
-       the month, and Undo puts an import back to pending.
+       the month, and Undo puts an import back to pending;
+     - the box puts the statements and Fetch from bank side by side, split
+       down the middle (stacked under 1024px), and the fetch column stays,
+       greyed with a line saying where to link one, when nothing is linked.
+       The page links the app's real stylesheet for those layout checks.
 
    Also unit-tests the pure helpers in renderer/lib/imports.js.
 
@@ -210,8 +214,13 @@ window.api = {
     server.banks.push(bank);
     return { ...bank };
   },
-  bankSyncStatus: async () => server.bankStatus || { encryptionAvailable: true, hasKey: false, accounts: [] },
+  bankSyncStatus: async () => {
+    if (server.bankStatusGate) await server.bankStatusGate;
+    if (server.bankStatusError) throw new Error(server.bankStatusError);
+    return server.bankStatus || { encryptionAvailable: true, hasKey: false, accounts: [] };
+  },
   bankSyncFetch: async (monthId, accountId, from) => {
+    if (server.fetchRefusal) throw new Error(server.fetchRefusal);
     server.calls.fetched.push([monthId, accountId, from]);
     return { id: 300 + server.calls.fetched.length, batchId: 7, filename: 'Bank, 2026-10', rowCount: 2 };
   },
@@ -920,9 +929,128 @@ async function runSuite() {
   check('the date is marked invalid', startIn() && startIn().getAttribute('aria-invalid') === 'true', startIn() && startIn().outerHTML);
   await setValue(startIn(), '2026-10-01');
   check('back in range, the hint goes and Fetch is ready', !rangeHint() && fetchBtn() && !fetchBtn().disabled, fetchBox() && fetchBox().textContent);
-  server.bankStatus = null;
 
+  /* ---- 16. statements and Fetch from bank, side by side -------------- */
+  // The page links the app's real stylesheet and the window is 1280 wide,
+  // so these read layout, not class names.
+  const statements = () => box() && box().querySelector('[data-upload-statements]');
+  const bankSide = () => box() && box().querySelector('[data-bank-side]');
+  const rect = (el) => el.getBoundingClientRect();
+  const sideBySide = () => {
+    const l = statements(), r = bankSide();
+    if (!l || !r) return null;
+    const a = rect(l), b = rect(r), w = rect(box());
+    return { a, b, w };
+  };
+  let g = sideBySide();
+  check('the statements and the fetch are two columns of the box', !!g, box() && box().innerHTML.slice(0, 400));
+  if (g) {
+    check('statements on the left, fetch on the right, on one row',
+      g.a.right <= g.b.left + 1 && Math.abs(g.a.top - g.b.top) < 2, JSON.stringify({ l: g.a, r: g.b }));
+    check('the two halves are about as wide as each other', Math.abs(g.a.width - g.b.width) < 4 && g.a.width > g.w.width * 0.4,
+      g.a.width + ' / ' + g.b.width + ' of ' + g.w.width);
+    check('the drop zone is in the statements column', statements().contains(box().querySelector('.upload-drop')));
+    check('the fetch is in the other', bankSide().contains(fetchBox()) && !statements().contains(fetchBox()));
+    check('a hairline between them', parseFloat(getComputedStyle(bankSide()).borderLeftWidth) === 1, getComputedStyle(bankSide()).borderLeftWidth + ' vw ' + innerWidth);
+    check('the fetch column is headed Fetch from bank', /Fetch from bank/.test((bankSide().querySelector('.eyebrow') || {}).textContent || ''), bankSide().textContent);
+  }
+  check('linked, the fetch column is not marked disabled', bankSide() && !bankSide().classList.contains('is-disabled') && !bankSide().querySelector('[data-bank-none]'), bankSide() && bankSide().outerHTML.slice(0, 300));
+
+  // Files in the upload sit across the whole box, over both columns.
+  await choose(['wide-list.csv']);
+  const list = box() && box().querySelector('.upload-files');
+  check('the file list spans the box, above the columns', list && statements() && !statements().contains(list) && rect(list).bottom <= rect(statements()).top + 1
+    && rect(list).width > rect(box()).width * 0.8, list && JSON.stringify(rect(list)));
+
+  // A refusal still shows, across the box under the columns.
+  server.fetchRefusal = 'The bank has no transactions for that period.';
+  await press(fetchBtn(), 'Fetch from bank, refused');
+  server.fetchRefusal = null;
+  const err = box() && box().querySelector('.upload-box-error');
+  check('the refusal is shown under both columns', err && /no transactions/.test(err.textContent) && statements()
+    && rect(err).top >= rect(statements()).bottom - 1 && !bankSide().contains(err), err ? err.outerHTML : text().slice(0, 300));
+
+  // No linked account: the column is still there, greyed, and says where to link one.
+  const noneLinked = async (status, why) => {
+    server.bankStatus = status;
+    await mount();
+    const side = bankSide();
+    check(why + ': the fetch column is still there', !!side && !!fetchBox(), text().slice(0, 300));
+    if (!side) return;
+    check(why + ': its Fetch button is disabled', fetchBtn() && fetchBtn().disabled, fetchBtn() && fetchBtn().outerHTML);
+    const hint = side.querySelector('[data-bank-none]');
+    check(why + ': it says how to link one', hint && /Settings/.test(hint.textContent) && /Bank connection/.test(hint.textContent), side.textContent);
+    check(why + ': it is styled as disabled', side.classList.contains('is-disabled')
+      && parseFloat(getComputedStyle(side.querySelector('.upload-bank-when')).opacity) < 1, side.className);
+    check(why + ': the hint itself is not greyed out', hint && parseFloat(getComputedStyle(hint).opacity) === 1);
+    check(why + ': nothing to tick', side.querySelectorAll('input[type="checkbox"]').length === 0);
+    check(why + ': the disabled button points at the hint', hint && hint.id && fetchBtn()
+      && (fetchBtn().getAttribute('aria-describedby') || '').split(' ').includes(hint.id), fetchBtn() && fetchBtn().outerHTML);
+  };
+  await noneLinked({ encryptionAvailable: true, hasKey: false, accounts: [] }, 'no key');
+  await noneLinked({ encryptionAvailable: true, hasKey: true, accounts: [
+    { key: 'b2/a9', label: 'Other Bank Spare', currency: 'GBP', linkedAccountId: null },
+  ] }, 'a key with nothing linked');
+  // A link to an account deleted since is stale: there is nothing to fetch into.
+  await noneLinked({ encryptionAvailable: true, hasKey: true, accounts: [
+    { key: 'b2/a9', label: 'Other Bank Spare', currency: 'GBP', linkedAccountId: 99 },
+  ] }, 'linked to an account that is gone');
+
+  // A status that cannot be read (a corrupt key file) still shows the column, greyed.
+  server.bankStatusError = 'The saved bank connection could not be read.';
+  await noneLinked(null, 'the status refused');
+  server.bankStatusError = null;
+
+  // While the status loads, the box is already split: no jump from one column to two.
+  let release;
+  server.bankStatusGate = new Promise((r) => { release = r; });
+  server.bankStatus = { encryptionAvailable: true, hasKey: true, accounts: [
+    { key: 'b1/a1', label: 'Example Bank Everyday ••1234', currency: 'GBP', linkedAccountId: 1 },
+  ] };
+  await mount();
+  g = sideBySide();
+  check('while the status loads, the two columns are already there', !!g && g.a.right <= g.b.left + 1 && Math.abs(g.a.width - g.b.width) < 4,
+    box() && box().innerHTML.slice(0, 300));
+  server.bankStatusGate = null;
+  release();
+  await settle();
+  check('and once it is read, the fetch is ready', fetchBtn() && !fetchBtn().disabled && bankSide() && !bankSide().classList.contains('is-disabled'),
+    bankSide() && bankSide().outerHTML.slice(0, 300));
+
+  // One live link and one stale: enabled, with a tickbox for the live one only.
+  server.bankStatus = { encryptionAvailable: true, hasKey: true, accounts: [
+    { key: 'b1/a1', label: 'Example Bank Everyday ••1234', currency: 'GBP', linkedAccountId: 1 },
+    { key: 'b2/a9', label: 'Other Bank Spare', currency: 'GBP', linkedAccountId: 99 },
+  ] };
+  await mount();
+  check('a live and a stale link: the column is enabled', bankSide() && !bankSide().classList.contains('is-disabled') && fetchBtn() && !fetchBtn().disabled,
+    bankSide() && bankSide().outerHTML.slice(0, 300));
+  check('with one tickbox, for the live link', fetchBox() && fetchBox().querySelectorAll('input[type="checkbox"]').length === 1
+    && tickFor('Example Bank Everyday ••1234') && !tickFor('Other Bank Spare'), fetchBox() && fetchBox().textContent);
+  check('linked, the button has no hint to point at', fetchBtn() && !fetchBtn().hasAttribute('aria-describedby'), fetchBtn() && fetchBtn().outerHTML);
+  server.bankStatus = null;
 }
+
+// Run after the window is zoomed past the narrowest breakpoint: the columns stack.
+window.__narrowTests = async () => {
+  results.length = 0;
+  try {
+    server.bankStatus = { encryptionAvailable: true, hasKey: true, accounts: [
+      { key: 'b1/a1', label: 'Example Bank Everyday ••1234', currency: 'GBP', linkedAccountId: 1 },
+    ] };
+    await mount();
+    const l = box() && box().querySelector('[data-upload-statements]');
+    const r = box() && box().querySelector('[data-bank-side]');
+    check('narrow: both columns are there', !!l && !!r);
+    if (l && r) {
+      const a = l.getBoundingClientRect(), b = r.getBoundingClientRect();
+      check('narrow: the window is narrow', innerWidth < 1024, String(innerWidth));
+      check('narrow: the fetch stacks under the statements', b.top >= a.bottom - 1 && Math.abs(a.left - b.left) < 2, JSON.stringify({ a, b, vw: innerWidth }));
+      check('narrow: the divider runs across, not down', parseFloat(getComputedStyle(r).borderTopWidth) > 0 && parseFloat(getComputedStyle(r).borderLeftWidth) === 0, getComputedStyle(r).borderTopWidth + ' / ' + getComputedStyle(r).borderLeftWidth);
+    }
+  } catch (err) { check('the narrow suite runs to the end', false, err && err.stack ? err.stack : String(err)); }
+  return results;
+};
 `;
 
 app.whenReady().then(async () => {
@@ -942,11 +1070,13 @@ app.whenReady().then(async () => {
     });
     fs.writeFileSync(
       path.join(outDir, 'index.html'),
-      '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><div id="root"></div><script src="suite.js"></script></body></html>',
+      // The app's real stylesheet, so the layout checks read real boxes.
+      `<!DOCTYPE html><html data-theme="obsidian"><head><meta charset="utf-8"><link rel="stylesheet" href="${require('url').pathToFileURL(path.join(root, 'renderer/app.css')).href}"></head>` +
+        '<body><div id="root"></div><script src="suite.js"></script></body></html>',
       'utf8'
     );
 
-    win = new BrowserWindow({ show: false, webPreferences: { contextIsolation: false, sandbox: false } });
+    win = new BrowserWindow({ show: false, width: 1280, height: 900, useContentSize: true, webPreferences: { contextIsolation: false, sandbox: false } });
     const pageErrors = [];
     win.webContents.on('console-message', (...args) => {
       // Electron 41 passes an event object; older builds pass positional args.
@@ -957,6 +1087,11 @@ app.whenReady().then(async () => {
     });
     await win.loadFile(path.join(outDir, 'index.html'));
     const results = await win.webContents.executeJavaScript('window.__runTests()');
+    // A window under 1024px wide (the app reaches it through the View
+    // menu's zoom), where the box's two columns stack.
+    win.setContentSize(900, 900);
+    await new Promise((r) => setTimeout(r, 300));
+    results.push(...(await win.webContents.executeJavaScript('window.__narrowTests()')));
 
     assert(Array.isArray(results) && results.length > 0, 'the page suite returned nothing');
     const failed = results.filter((r) => !r.ok);
