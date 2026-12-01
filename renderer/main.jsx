@@ -203,6 +203,10 @@ function LoadingScreen() {
 function App() {
   const { state, loading, fatal, retry, dispatch, toast, toastMsg, dismissToast, backupNow } = useStore();
   const [tab, setTab] = useState("dashboard");
+  // Bumped on every trip to Settings, and used as its key, so Settings always
+  // opens on its hub of categories, even when it is already the open tab.
+  const [settingsVisit, setSettingsVisit] = useState(0);
+  const goTo = (id) => { setTab(id); if (id === "settings") setSettingsVisit((v) => v + 1); };
   const [newMonth, setNewMonth] = useState(false);
   // find: `token` bumps on every Ctrl+F so an already-open bar re-selects.
   const [find, setFind] = useState({ open: false, token: 0 });
@@ -222,7 +226,7 @@ function App() {
         case "goDashboard": setTab("dashboard"); break;
         case "goBudget": setTab("budget"); break;
         case "goHistory": setTab("history"); break;
-        case "goSettings": setTab("settings"); break;
+        case "goSettings": goTo("settings"); break;
         // A backup reports itself in a toast, so it has no reason to move the
         // user to Settings.
         case "backupNow": backupNow(); break;
@@ -319,7 +323,7 @@ function App() {
                  the visible label is hidden in CSS, so the name has to come
                  from somewhere the collapse never touches. title is what
                  gives the rail its hover tooltip. */
-              <button key={id} className={`nav-item ${on ? "active" : ""}`} aria-current={on ? "page" : undefined} aria-label={label} title={label} onClick={() => setTab(id)}><I size={20} /> <span className="nav-item-label">{label}</span></button>
+              <button key={id} className={`nav-item ${on ? "active" : ""}`} aria-current={on ? "page" : undefined} aria-label={label} title={label} onClick={() => goTo(id)}><I size={20} /> <span className="nav-item-label">{label}</span></button>
             );
           })}
         </nav>
@@ -341,7 +345,7 @@ function App() {
           {tab === "dashboard" && <DashboardScreen currency={currency} onOpenMonth={(id) => { dispatch({ type: "setActive", id }); setTab("budget"); }} />}
           {tab === "budget" && <MonthBudgetScreen state={state} dispatch={dispatch} currency={currency} onNewMonth={() => setNewMonth(true)} />}
           {tab === "history" && <HistoryScreen currency={currency} onOpenMonth={(id) => { dispatch({ type: "setActive", id }); setTab("budget"); }} />}
-          {tab === "settings" && <SettingsScreen state={state} dispatch={dispatch} currency={currency} toast={toast} />}
+          {tab === "settings" && <SettingsScreen key={settingsVisit} state={state} dispatch={dispatch} currency={currency} toast={toast} />}
         </div>
       </main>
 

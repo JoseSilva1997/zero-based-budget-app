@@ -64,14 +64,16 @@ Flags:
                          scrollable page (default is full page)
   --help, -h             print this message
 
-Example - screenshot the Settings > Appearance panel:
+Example - screenshot the Settings > Appearance page (Settings opens on a
+hub of categories; click one by name to open it):
   node .claude/skills/screenshot-app/screenshot.mjs \\
-    --nav Settings --wait 400 --shot out/settings.png
+    --nav Settings --wait 400 --click Appearance --wait 300 \\
+    --shot out/settings-appearance.png
 
 Example - switch theme and compare (Obsidian is the only theme today; use
 whatever label the card shows once there are more):
   node .claude/skills/screenshot-app/screenshot.mjs \\
-    --nav Settings --wait 400 \\
+    --nav Settings --wait 400 --click Appearance --wait 300 \\
     --click Obsidian --wait 300 \\
     --shot out/settings-obsidian.png \\
     --nav "Month Budget" --wait 400 --shot out/month-obsidian.png

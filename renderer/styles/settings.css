@@ -11,6 +11,42 @@
    it wins.
    ============================================================ */
 
+/* ---- the hub ------------------------------------------------------------
+   Settings opens on one card listing the categories. Each row is a whole
+   button: a tile, the name at the title rung with its one-line summary under
+   it, and a chevron that says it leads somewhere. Rows rule off from each
+   other with the ghost hairline and fill with Inkwell under the pointer, the
+   ghost button's hover. The card clips, so the focus ring is drawn inside the
+   row rather than outside it, where the clip would cut it off. */
+.settings-cat {
+  width: 100%; display: grid; grid-template-columns: auto 1fr auto;
+  gap: 14px; align-items: center; text-align: left;
+  padding: 14px var(--space-7); border: 0; background: transparent;
+  color: var(--ink); cursor: pointer; font: inherit;
+  transition: background-color .14s;
+}
+.settings-cat + .settings-cat { border-top: 1px solid var(--rule-faint); }
+.settings-cat:hover { background: var(--well); }
+.settings-cat:focus-visible { outline-offset: -3px; }
+.settings-cat-text { min-width: 0; display: flex; flex-direction: column; }
+.settings-cat-name { font-weight: 600; font-size: var(--text-15); }
+.settings-cat-sub { font-size: var(--text-13); color: var(--muted); margin-top: 2px; line-height: 1.45; }
+.settings-cat-chev { color: var(--faint); }
+.settings-cat:hover .settings-cat-chev { color: var(--ink-2); }
+
+/* ---- a category's page ---------------------------------------------------
+   The way back is an arrow beside the page title rather than above it, so
+   the title sits at the same height as the hub's "Settings". The 6px drop
+   centres the arrow on the title's letters (its 43px line box keeps room for
+   descenders below them), and the 12px gap keeps it clear of the first
+   letter. */
+.settings-page-head { display: flex; align-items: flex-start; gap: var(--space-5); }
+.settings-page-head > .topbar { flex: 1; min-width: 0; }
+.icon-btn.settings-back { width: 34px; height: 34px; margin: 6px 0 0 -6px; color: var(--ink-2); }
+/* BankConnectionSection draws its own "Bank connection" heading, which the
+   page title already says. */
+.settings-bank > .section-head { display: none; }
+
 /* ---- the page's repeating row ------------------------------------------
    Setting() draws every labelled row on the screen: a title-and-prose column
    and a controls column that shrinks to its contents. */

@@ -15,6 +15,7 @@ New to the codebase? Read the **feature** docs first; they explain a whole featu
 | Bank connection | [bank-connection](features/bank-connection_feature.md) | BankSync key, link accounts, fetch into an upload |
 | Categories | [categories](features/categories_feature.md) | #32, rename from this month |
 | Dashboard | [dashboard](features/dashboard_feature.md) | cards, swap, titles, spending by group, savings choices |
+| Settings | [settings](features/settings_feature.md) | hub of categories |
 | Upload transactions | [upload-transactions](features/upload-transactions_feature.md) | #32, #33, #37, #47, refunds, previous-month dates, one drop zone |
 
 ### Decisions
@@ -34,6 +35,7 @@ New to the codebase? Read the **feature** docs first; they explain a whole featu
 | 2026-11-29 | One drop zone, the account chosen at Review | Upload transactions | [decisions](key-decisions/2026-11-29-single-drop-zone_decisions.md) |
 | 2026-11-30 | Fetch transactions through BankSync | Bank connection | [decisions](key-decisions/2026-11-30-banksync_decisions.md) |
 | 2026-12-01 | Fetch from bank: start date and accounts | Bank connection | [decisions](key-decisions/2026-12-01-bank-fetch-window_decisions.md) |
+| 2026-12-01 | Settings opens on a hub of categories | Settings | [decisions](key-decisions/2026-12-01-settings-hub_decisions.md) |
 
 ### Pull requests (until 2026-10-30)
 

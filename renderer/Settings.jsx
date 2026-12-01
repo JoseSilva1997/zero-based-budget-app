@@ -503,12 +503,56 @@ function Setting({ title, sub, children }) {
   );
 }
 
+/* ---- the hub ------------------------------------------------------------
+   Settings opens on a list of categories rather than one long page of every
+   setting: each row names a category and says in a line what is inside, and
+   opening one shows that category alone under a "Back to Settings" arrow.
+   The order is the order the long page had, with Updates and the version
+   folded into General and the two household lists into Household.
+
+   Bank connection is only listed when the bridge offers it, which is the same
+   condition under which its section draws anything at all. */
+const SETTINGS_CATEGORIES = [
+  { id: "general", name: "General", icon: Icons.settings, sub: "Currency symbol, updates and the app version" },
+  { id: "appearance", name: "Appearance", icon: Icons.moon, sub: "The app's theme" },
+  { id: "household", name: "Household", icon: Icons.user, sub: "Who lives here, and the accounts that fund the budget" },
+  { id: "categories", name: "Categories", icon: Icons.grid, sub: "Archive or merge what each budget item is for" },
+  { id: "data", name: "Data & backup", icon: Icons.folder, sub: "Backups, the cloud folder, restoring and the data folder" },
+  { id: "bank", name: "Bank connection", icon: Icons.wallet, sub: "Fetch transactions from your bank through BankSync", when: () => can("bankSyncStatus") },
+  { id: "shortcuts", name: "Shortcuts", icon: Icons.keyboard, sub: "Keys from the menu, and keys inside the app" },
+];
+
+function SettingsHub({ categories, onOpen, rowRefs }) {
+  return (
+    <div className="panel is-clipped settings-hub">
+      {categories.map((c) => (
+        <button key={c.id} type="button" className="settings-cat" data-settings-category={c.name}
+          ref={(el) => { rowRefs.current[c.id] = el; }} onClick={(e) => onOpen(c.id, e)}>
+          <Tile size="sm" icon={c.icon} />
+          <span className="settings-cat-text">
+            <span className="settings-cat-name">{c.name}</span>
+            <span className="settings-cat-sub">{c.sub}</span>
+          </span>
+          <Icons.right size={16} className="settings-cat-chev" />
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function SettingsScreen({ state, dispatch, currency, toast }) {
   const s = state.settings;
   const { backupNow } = useStore();
   const [restoring, setRestoring] = useState(false);
   const [removeMember, setRemoveMember] = useState(null);
   const [removeAccount, setRemoveAccount] = useState(null);
+  // Which category is open; null is the hub. Opening Settings from the
+  // sidebar or the menu remounts this screen (see main.jsx), so it always
+  // starts on the hub.
+  const [open, setOpen] = useState(null);
+  const lastOpened = useRef(null);
+  const backRef = useRef(null);
+  const rowRefs = useRef({});
   // Asked for rather than typed, so this and Help > Version cannot drift.
   const [version, setVersion] = useState(null);
   useEffect(() => {
@@ -520,6 +564,22 @@ function SettingsScreen({ state, dispatch, currency, toast }) {
       .catch((err) => console.error("app:version failed", err));
     return () => { live = false; };
   }, []);
+
+  // Focus follows the page: onto the back arrow when a category opens, and
+  // back onto that category's row when it closes, so a keyboard user is never
+  // dropped at the top of the document. The button that was pressed has just
+  // unmounted, so Chromium would treat this focus as keyboard focus and ring
+  // it; after a mouse click (a click count above 0, which Enter and Space
+  // leave at 0) the ring is turned off, and only keyboard users see it.
+  const byPointer = useRef(false);
+  useEffect(() => {
+    const opts = { focusVisible: !byPointer.current };
+    if (open) backRef.current?.focus(opts);
+    else if (lastOpened.current) rowRefs.current[lastOpened.current]?.focus(opts);
+  }, [open]);
+
+  const openCategory = (id, e) => { byPointer.current = e.detail > 0; lastOpened.current = id; setOpen(id); };
+  const closeCategory = (e) => { byPointer.current = e.detail > 0; setOpen(null); };
 
   const onRestored = (res) => {
     setRestoring(false);
@@ -534,180 +594,214 @@ function SettingsScreen({ state, dispatch, currency, toast }) {
   // who cannot see it, so each one is named by the colour it actually sets.
   const COLOR_NAME = { "#2fbf87": "Green", "#f0894e": "Orange", "#5b8def": "Blue", "#a87bf0": "Purple", "#e0b84a": "Gold", "#fb5e7e": "Pink" };
 
+  const categories = SETTINGS_CATEGORIES.filter((c) => !c.when || c.when());
+  const cat = categories.find((c) => c.id === open);
+
+  /* Each category's settings, exactly as they stood on the long page. */
+  const page = () => {
+    switch (open) {
+      case "general": return (
+        <>
+          <div className="panel is-feature">
+            <Setting title="Currency symbol" sub="Shown before every amount across the app.">
+              {/* A radiogroup in a segmented tray. */}
+              <div role="radiogroup" aria-label="Currency symbol" className="chip-tray">
+                {CURRENCIES.map(c => {
+                  const on = s.currency === c;
+                  return (
+                    <button key={c} role="radio" aria-checked={on} aria-label={`Use ${c} as the currency symbol`}
+                      onClick={() => dispatch({ type: "updateSettings", patch: { currency: c } })}
+                      className={cx("num", "chip-radio", "currency-chip", on && "is-on")}>
+                      {c}
+                      {on && (
+                        <span className="chip-tick">
+                          <Icons.check size={10} />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </Setting>
+          </div>
+
+          <Section title="Updates" />
+          <div className="panel"><UpdateSettings /></div>
+          <div className="settings-foot">
+            <Icons.coins size={14} /> House Budget · local-first{version ? ` · v${version}` : ""}
+          </div>
+        </>
+      );
+      case "appearance": return (
+        <div className="panel is-feature theme-panel">
+          <div className="theme-heading">Theme</div>
+          {/* Driven entirely by BUDGET_THEMES: a theme added to that registry
+              appears here with no change to this file.
+
+              Each card is painted with the theme it previews rather than the one
+              the app is wearing, which is why th.bg is inline and why
+              .theme-card's borders are fixed rgba() values. Selection is the
+              accent ring plus the ACTIVE caption in the corner. */}
+          <div role="radiogroup" aria-label="Theme" className="theme-grid">
+            {BUDGET_THEMES.map((th) => {
+              const on = s.theme === th.id;
+              return (
+                <button key={th.id} role="radio" aria-checked={on} aria-label={`${th.label} theme`}
+                  onClick={() => dispatch({ type: "updateSettings", patch: { theme: th.id } })}
+                  className={cx("theme-card", on && "is-on")}
+                  style={{ background: th.bg }}>
+                  <span className="theme-card-name">{th.label}</span>
+                  {on && (
+                    <span className="theme-card-active">Active</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      );
+      case "household": return (
+        <>
+          <Section title="Household members" />
+          <div className="panel">
+            {s.members.map(m => (
+              <div key={m.id} className="set-row member-row">
+                <Avatar member={m} size={32} />
+                <TextInline value={m.name} col="memberName" label="Member name" onCommit={(v) => dispatch({ type: "updateMember", id: m.id, patch: { name: v } })} className="set-inline-name" />
+                {/* Hover-revealed: six colour dots per member on every resting row
+                    would be the noisiest thing on the screen, and picking a colour
+                    is a once-a-year act. Keyboard focus reveals them the same
+                    way. */}
+                <div className="row-actions member-actions">
+                  <div role="radiogroup" aria-label={`Colour for ${m.name}`} className="swatch-row">
+                    {MEMBER_COLORS.map(c => {
+                      const on = m.color === c;
+                      return (
+                        <button key={c} role="radio" aria-checked={on} aria-label={COLOR_NAME[c] || c}
+                          title={COLOR_NAME[c] || c}
+                          onClick={() => dispatch({ type: "updateMember", id: m.id, patch: { color: c } })}
+                          className={cx("swatch", on && "is-on")}
+                          style={{ background: c }}>
+                          {/* the swatches are fixed hex, not theme tokens, so the
+                              dark tick .swatch sets reads on every one of them */}
+                          {on && <Icons.check size={11} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button className="icon-btn member-remove" title={`Remove ${m.name}`} aria-label={`Remove ${m.name}`} disabled={s.members.length <= 1} onClick={() => setRemoveMember(m)}><Icons.trash size={16} /></button>
+                </div>
+              </div>
+            ))}
+            <div className="set-row set-row-add">
+              <button className="btn btn-sm btn-ghost btn-quiet" onClick={() => dispatch({ type: "addMember", name: "New member", color: MEMBER_COLORS[s.members.length % MEMBER_COLORS.length] })}><Icons.plus size={14} /> Add member</button>
+            </div>
+          </div>
+
+          <Section title="Funding accounts" />
+          <div className="panel">
+            <div className="set-row acct-note">
+              Where money actually sits: a current account, a joint one, a savings pot.
+              Each budget item is funded from one of these, and the Wallet then shows who moves what.
+            </div>
+            {(s.accounts || []).map(a => {
+              const owner = s.members.find(m => m.id === a.owner);
+              return (
+                <div key={a.id} className="set-row account-row">
+                  <Tile size="sm" icon={Icons[ACCT_ICON[a.type] || "coins"]} tint={a.color} />
+                  <TextInline value={a.name} col="accountName" label="Account name" onCommit={(v) => dispatch({ type: "updateAccount", id: a.id, patch: { name: v } })} className="set-inline-name" />
+                  <select value={a.type} aria-label={`Account type for ${a.name}`} onChange={(e) => dispatch({ type: "updateAccount", id: a.id, patch: { type: e.target.value } })} className="btn btn-sm account-select">
+                    {Object.entries(ACCT_TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </select>
+                  <select value={a.owner || ""} aria-label={`Who owns ${a.name}`} onChange={(e) => dispatch({ type: "updateAccount", id: a.id, patch: { owner: e.target.value || null } })} className="btn btn-sm account-select">
+                    <option value="">Shared</option>
+                    {s.members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </select>
+                  <div className="row-actions">
+                    <button className="icon-btn" title={`Remove ${a.name}`} aria-label={`Remove account ${a.name}`} onClick={() => setRemoveAccount(a)}><Icons.trash size={16} /></button>
+                  </div>
+                </div>
+              );
+            })}
+            <div className="set-row set-row-add">
+              <button className="btn btn-sm btn-ghost btn-quiet" onClick={() => dispatch({ type: "addAccount", name: "New account", color: MEMBER_COLORS[(s.accounts || []).length % MEMBER_COLORS.length], accType: "main" })}><Icons.plus size={14} /> Add account</button>
+            </div>
+          </div>
+        </>
+      );
+      case "categories": return <CategoriesSection />;
+      case "data": return (
+        <div className="panel">
+          <Setting title="Manual backup" sub={`Save a snapshot of all your budget data to a file. Last backup: ${s.lastBackup || "never"}.`}>
+            <button className="btn btn-primary" onClick={backupNow}><Icons.download size={15} /> Back up now</button>
+          </Setting>
+          <Setting title="Automatic backups" sub="When the app should quietly save a snapshot for you.">
+            <div role="radiogroup" aria-label="Automatic backups" className="chip-tray">
+              {AUTO.map(([val, label]) => {
+                const on = s.autoBackup === val;
+                return (
+                  <button key={val} role="radio" aria-checked={on} onClick={() => dispatch({ type: "updateSettings", patch: { autoBackup: val } })}
+                    className={cx("seg-item", on && "is-on")}>
+                    {/* the tick keeps its space when hidden, so choosing an option
+                        does not shuffle the other one sideways - see .seg-check */}
+                    <Icons.check size={12} className="seg-check" />
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </Setting>
+          <CloudFolderSetting lastBackup={s.lastBackup} toast={toast} />
+          <Setting title="Restore from backup" sub="Go back to a saved snapshot. You'll see what it contains and confirm before anything is replaced, and your current data is backed up first.">
+            <button className="btn" onClick={() => setRestoring(true)}><Icons.upload size={15} /> Restore…</button>
+          </Setting>
+          <Setting title="Data folder" sub="Your budget file and its backups live in the app's private data folder on this device. Only a cloud backup folder, if you set one, gets copies.">
+            <button className="btn" onClick={async () => {
+              // channel: "data:revealFolder" - input {}, returns { path }.
+              if (!can("revealDataFolder")) { toast("Opening the data folder needs the desktop app", "error"); return; }
+              try { await api.revealDataFolder(); toast("Opening data folder…"); }
+              catch (err) { console.error("data:revealFolder failed", err); toast(`Couldn't open the data folder. ${err.message}`, "error"); }
+            }}><Icons.folder size={15} /> Open data folder</button>
+          </Setting>
+        </div>
+      );
+      /* BankConnectionSection draws its own "Bank connection" heading, which
+         this page's title already says; .settings-bank hides that one. */
+      case "bank": return (
+        <div className="settings-bank">
+          <BankConnectionSection accounts={s.accounts || []} toast={toast} />
+        </div>
+      );
+      case "shortcuts": return <ShortcutsSection />;
+      default: return null;
+    }
+  };
+
   return (
     /* Full width, like every other screen's .fade-in, so these panels reach the
        same right edge as the rest of the app. Individual rows cap their own
        prose (the `sub` line tops out at 460px) so a wide window doesn't stretch
        sentences thin. */
     <div className="fade-in">
-      <PageHeader title="Settings" sub="Preferences for this household. Everything stays on this device." />
-
-      <Section title="General" />
-      <div className="panel is-feature">
-        <Setting title="Currency symbol" sub="Shown before every amount across the app.">
-          {/* A radiogroup in a segmented tray. */}
-          <div role="radiogroup" aria-label="Currency symbol" className="chip-tray">
-            {CURRENCIES.map(c => {
-              const on = s.currency === c;
-              return (
-                <button key={c} role="radio" aria-checked={on} aria-label={`Use ${c} as the currency symbol`}
-                  onClick={() => dispatch({ type: "updateSettings", patch: { currency: c } })}
-                  className={cx("num", "chip-radio", "currency-chip", on && "is-on")}>
-                  {c}
-                  {on && (
-                    <span className="chip-tick">
-                      <Icons.check size={10} />
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+      {cat ? (
+        <>
+          {/* The arrow sits beside the title rather than above it, so the
+              title stays where the hub's "Settings" title was. */}
+          <div className="settings-page-head">
+            <button ref={backRef} type="button" className="icon-btn settings-back"
+              aria-label="Back to Settings" title="Back to Settings" onClick={closeCategory}>
+              <Icons.left size={20} />
+            </button>
+            <PageHeader title={cat.name} sub={cat.sub} />
           </div>
-        </Setting>
-      </div>
-
-      <Section title="Appearance" />
-      <div className="panel is-feature theme-panel">
-        <div className="theme-heading">Theme</div>
-        {/* Driven entirely by BUDGET_THEMES: a theme added to that registry
-            appears here with no change to this file.
-
-            Each card is painted with the theme it previews rather than the one
-            the app is wearing, which is why th.bg is inline and why
-            .theme-card's borders are fixed rgba() values. Selection is the
-            accent ring plus the ACTIVE caption in the corner. */}
-        <div role="radiogroup" aria-label="Theme" className="theme-grid">
-          {BUDGET_THEMES.map((th) => {
-            const on = s.theme === th.id;
-            return (
-              <button key={th.id} role="radio" aria-checked={on} aria-label={`${th.label} theme`}
-                onClick={() => dispatch({ type: "updateSettings", patch: { theme: th.id } })}
-                className={cx("theme-card", on && "is-on")}
-                style={{ background: th.bg }}>
-                <span className="theme-card-name">{th.label}</span>
-                {on && (
-                  <span className="theme-card-active">Active</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <Section title="Household members" />
-      <div className="panel">
-        {s.members.map(m => (
-          <div key={m.id} className="set-row member-row">
-            <Avatar member={m} size={32} />
-            <TextInline value={m.name} col="memberName" label="Member name" onCommit={(v) => dispatch({ type: "updateMember", id: m.id, patch: { name: v } })} className="set-inline-name" />
-            {/* Hover-revealed: six colour dots per member on every resting row
-                would be the noisiest thing on the screen, and picking a colour
-                is a once-a-year act. Keyboard focus reveals them the same
-                way. */}
-            <div className="row-actions member-actions">
-              <div role="radiogroup" aria-label={`Colour for ${m.name}`} className="swatch-row">
-                {MEMBER_COLORS.map(c => {
-                  const on = m.color === c;
-                  return (
-                    <button key={c} role="radio" aria-checked={on} aria-label={COLOR_NAME[c] || c}
-                      title={COLOR_NAME[c] || c}
-                      onClick={() => dispatch({ type: "updateMember", id: m.id, patch: { color: c } })}
-                      className={cx("swatch", on && "is-on")}
-                      style={{ background: c }}>
-                      {/* the swatches are fixed hex, not theme tokens, so the
-                          dark tick .swatch sets reads on every one of them */}
-                      {on && <Icons.check size={11} />}
-                    </button>
-                  );
-                })}
-              </div>
-              <button className="icon-btn member-remove" title={`Remove ${m.name}`} aria-label={`Remove ${m.name}`} disabled={s.members.length <= 1} onClick={() => setRemoveMember(m)}><Icons.trash size={16} /></button>
-            </div>
-          </div>
-        ))}
-        <div className="set-row set-row-add">
-          <button className="btn btn-sm btn-ghost btn-quiet" onClick={() => dispatch({ type: "addMember", name: "New member", color: MEMBER_COLORS[s.members.length % MEMBER_COLORS.length] })}><Icons.plus size={14} /> Add member</button>
-        </div>
-      </div>
-
-      <Section title="Funding accounts" />
-      <div className="panel">
-        <div className="set-row acct-note">
-          Where money actually sits: a current account, a joint one, a savings pot.
-          Each budget item is funded from one of these, and the Wallet then shows who moves what.
-        </div>
-        {(s.accounts || []).map(a => {
-          const owner = s.members.find(m => m.id === a.owner);
-          return (
-            <div key={a.id} className="set-row account-row">
-              <Tile size="sm" icon={Icons[ACCT_ICON[a.type] || "coins"]} tint={a.color} />
-              <TextInline value={a.name} col="accountName" label="Account name" onCommit={(v) => dispatch({ type: "updateAccount", id: a.id, patch: { name: v } })} className="set-inline-name" />
-              <select value={a.type} aria-label={`Account type for ${a.name}`} onChange={(e) => dispatch({ type: "updateAccount", id: a.id, patch: { type: e.target.value } })} className="btn btn-sm account-select">
-                {Object.entries(ACCT_TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </select>
-              <select value={a.owner || ""} aria-label={`Who owns ${a.name}`} onChange={(e) => dispatch({ type: "updateAccount", id: a.id, patch: { owner: e.target.value || null } })} className="btn btn-sm account-select">
-                <option value="">Shared</option>
-                {s.members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-              </select>
-              <div className="row-actions">
-                <button className="icon-btn" title={`Remove ${a.name}`} aria-label={`Remove account ${a.name}`} onClick={() => setRemoveAccount(a)}><Icons.trash size={16} /></button>
-              </div>
-            </div>
-          );
-        })}
-        <div className="set-row set-row-add">
-          <button className="btn btn-sm btn-ghost btn-quiet" onClick={() => dispatch({ type: "addAccount", name: "New account", color: MEMBER_COLORS[(s.accounts || []).length % MEMBER_COLORS.length], accType: "main" })}><Icons.plus size={14} /> Add account</button>
-        </div>
-      </div>
-
-      <Section title="Categories" />
-      <CategoriesSection />
-
-      <Section title="Data & backup" />
-      <div className="panel">
-        <Setting title="Manual backup" sub={`Save a snapshot of all your budget data to a file. Last backup: ${s.lastBackup || "never"}.`}>
-          <button className="btn btn-primary" onClick={backupNow}><Icons.download size={15} /> Back up now</button>
-        </Setting>
-        <Setting title="Automatic backups" sub="When the app should quietly save a snapshot for you.">
-          <div role="radiogroup" aria-label="Automatic backups" className="chip-tray">
-            {AUTO.map(([val, label]) => {
-              const on = s.autoBackup === val;
-              return (
-                <button key={val} role="radio" aria-checked={on} onClick={() => dispatch({ type: "updateSettings", patch: { autoBackup: val } })}
-                  className={cx("seg-item", on && "is-on")}>
-                  {/* the tick keeps its space when hidden, so choosing an option
-                      does not shuffle the other one sideways - see .seg-check */}
-                  <Icons.check size={12} className="seg-check" />
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-        </Setting>
-        <CloudFolderSetting lastBackup={s.lastBackup} toast={toast} />
-        <Setting title="Restore from backup" sub="Go back to a saved snapshot. You'll see what it contains and confirm before anything is replaced, and your current data is backed up first.">
-          <button className="btn" onClick={() => setRestoring(true)}><Icons.upload size={15} /> Restore…</button>
-        </Setting>
-        <Setting title="Data folder" sub="Your budget file and its backups live in the app's private data folder on this device. Only a cloud backup folder, if you set one, gets copies.">
-          <button className="btn" onClick={async () => {
-            // channel: "data:revealFolder" - input {}, returns { path }.
-            if (!can("revealDataFolder")) { toast("Opening the data folder needs the desktop app", "error"); return; }
-            try { await api.revealDataFolder(); toast("Opening data folder…"); }
-            catch (err) { console.error("data:revealFolder failed", err); toast(`Couldn't open the data folder. ${err.message}`, "error"); }
-          }}><Icons.folder size={15} /> Open data folder</button>
-        </Setting>
-      </div>
-      <BankConnectionSection accounts={s.accounts || []} toast={toast} />
-
-      <Section title="Shortcuts" />
-      <ShortcutsSection />
-
-      <Section title="Updates" />
-      <div className="panel"><UpdateSettings /></div>
-      <div className="settings-foot">
-        <Icons.coins size={14} /> House Budget · local-first{version ? ` · v${version}` : ""}
-      </div>
-
+          {page()}
+        </>
+      ) : (
+        <>
+          <PageHeader title="Settings" sub="Preferences for this household. Everything stays on this device." />
+          <SettingsHub categories={categories} onOpen={openCategory} rowRefs={rowRefs} />
+        </>
+      )}
 
       {restoring && <RestoreDialog onClose={() => setRestoring(false)} onRestored={onRestored} />}
 
