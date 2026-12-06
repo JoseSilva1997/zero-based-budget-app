@@ -112,6 +112,9 @@ const api = {
     invoke<Ok>('group:reorder', { monthId, id, targetId, after }),
   groupSwap: (monthId: number, id: number, targetId: number) =>
     invoke<Ok>('group:swap', { monthId, id, targetId }),
+  /* Into column 0 (left) or 1 (right), before 'beforeId', or at its end on null. */
+  groupMove: (monthId: number, id: number, column: number, beforeId: number | null) =>
+    invoke<Ok>('group:move', { monthId, id, column, beforeId }),
 
   /* ---------- items ---------- */
   itemAdd: (

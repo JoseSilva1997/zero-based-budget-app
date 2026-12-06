@@ -5,8 +5,8 @@
    name or making a new one, and returns it. 'group:unadopted' lists the
    groups a month has not adopted, for the Add group field to offer.
    'group:update' folds rename (refused onto another group's name),
-   toggle-collapse, set-savings, and the icon and its colour; it and reorder
-   are global. 'group:delete' un-adopts the group from ONE month (its plan
+   toggle-collapse, set-savings, and the icon and its colour; it, reorder,
+   swap and move (into a column, before a card or at its end) are global. 'group:delete' un-adopts the group from ONE month (its plan
    lines there go too); a group no month adopts and no category uses is
    deleted.
    ============================================================ */
@@ -20,6 +20,7 @@ import {
   deleteGroup,
   reorderGroups,
   swapGroups,
+  moveGroupTo,
   getGroupById,
 } from '../../database/repositories/months';
 import type { GroupKind, GroupOption } from '../../shared/types';
@@ -90,6 +91,15 @@ export function registerGroupIpc(): void {
     (_e, p: { monthId: number; id: number; targetId: number }) =>
       guardAsync(async () => {
         swapGroups(getDb(), p.id, p.targetId);
+        return { ok: true };
+      })
+  );
+
+  ipcMain.handle(
+    'group:move',
+    (_e, p: { monthId: number; id: number; column: number; beforeId: number | null }) =>
+      guardAsync(async () => {
+        moveGroupTo(getDb(), p.id, p.column, p.beforeId == null ? null : Number(p.beforeId));
         return { ok: true };
       })
   );

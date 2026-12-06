@@ -406,6 +406,11 @@ export function StoreProvider({ children }) {
           case "swapGroups":
             await api.groupSwap(idForKey(mk), Number(A.groupId), Number(A.targetId));
             return refreshMonth(mk);
+          // Into column 0 (left) or 1 (right), before 'beforeId', or at its end.
+          case "moveGroup":
+            await api.groupMove(idForKey(mk), Number(A.groupId), A.column === 1 ? 1 : 0,
+              A.beforeId == null ? null : Number(A.beforeId));
+            return refreshMonth(mk);
           case "reorderItem":
             await api.itemReorder(Number(A.groupId), Number(A.itemId), Number(A.targetId));
             return refreshMonth(mk);

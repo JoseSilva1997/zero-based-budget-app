@@ -589,6 +589,61 @@ function monthAdoptsGroups(Database, runner, months) {
   db.close();
 }
 
+/* ---- migration 16: each group keeps its column ----
+   A v15 database is a fresh install brought to the latest version with the
+   column taken out again. Until v15 a month split its own groups by position:
+   the first half (rounded up) left, the rest right. Each group takes the
+   column it had in the latest month that adopts it, so that month looks as it
+   did; a group no month adopts takes its place in the whole list, split in
+   half the same way. */
+function groupsKeepColumns(Database, runner, months) {
+  const { runMigrations, getUserVersion, LATEST_VERSION } = runner;
+  const fs = require('fs');
+  const root = path.join(__dirname, '..');
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  db.exec(fs.readFileSync(path.join(root, 'database', 'schema.sql'), 'utf8'));
+  db.exec(fs.readFileSync(path.join(root, 'database', 'triggers.sql'), 'utf8'));
+  db.pragma('user_version = 1');
+  runMigrations(db);
+  db.exec(`ALTER TABLE budget_groups DROP COLUMN col`);
+  db.pragma('user_version = 15');
+
+  db.exec(`
+    INSERT INTO budget_months (id, month) VALUES (1, '2026-08'), (2, '2026-09'), (3, '2026-10');
+    INSERT INTO budget_groups (id, name, sort_order) VALUES
+      (1, 'Bills', 0), (2, 'Food', 1), (3, 'Car', 2), (4, 'Fun', 3), (5, 'Pets', 4), (6, 'Travel', 5), (7, 'Garden', 6);
+    INSERT INTO budget_month_groups (budget_month_id, group_id) VALUES
+      (3, 1), (3, 2), (3, 3), (3, 4), (3, 5),
+      (2, 1), (2, 4), (2, 6),
+      (1, 6);
+  `);
+  // The v15 layout: the first half of a month's groups, rounded up, on the left.
+  const v15 = (mid) => {
+    const gs = months.listGroups(db, mid);
+    return gs.map((g, i) => [g.name, i < Math.ceil(gs.length / 2) ? 0 : 1]);
+  };
+  const october = v15(3);
+  eq(october, [['Bills', 0], ['Food', 0], ['Car', 0], ['Fun', 1], ['Pets', 1]], 'the v15 fixture lays October out as meant');
+
+  runMigrations(db);
+  eq(getUserVersion(db), LATEST_VERSION, 'a v15 database reaches the latest version');
+  const cols = (mid) => months.getMonthTree(db, mid).groups.map((g) => [g.name, g.column]);
+  eq(cols(3), october, 'the latest month keeps its layout exactly');
+  eq(cols(2), [['Bills', 0], ['Fun', 1], ['Travel', 1]], "a group the latest month lacks takes its column from the latest month that has it");
+  eq(db.prepare(`SELECT col FROM budget_groups WHERE name = 'Garden'`).get().col, 1, 'a group no month adopts takes its place in the whole list, split in half');
+
+  // The column is stored: changing it survives a second run.
+  db.exec(`UPDATE budget_groups SET col = 0 WHERE name = 'Fun'`);
+  runMigrations(db);
+  eq(db.prepare(`SELECT col FROM budget_groups WHERE name = 'Fun'`).get().col, 0, 'a second run changes nothing');
+  let refused = false;
+  try { db.exec(`UPDATE budget_groups SET col = 2 WHERE name = 'Fun'`); } catch (e) { refused = true; }
+  assert(refused, 'a column other than 0 or 1 is refused');
+  eq(db.pragma('foreign_key_check'), [], 'no foreign-key violations');
+  db.close();
+}
+
 app.whenReady().then(() => {
   let code = 0;
   try {
@@ -668,6 +723,11 @@ app.whenReady().then(() => {
     importStaging(Database, require(path.join(__dirname, '..', 'build', 'database', 'migrations.js')));
     earlyV10GainsNote(Database, require(path.join(__dirname, '..', 'build', 'database', 'migrations.js')));
     monthAdoptsGroups(
+      Database,
+      require(path.join(__dirname, '..', 'build', 'database', 'migrations.js')),
+      require(path.join(__dirname, '..', 'build', 'database', 'repositories', 'months.js'))
+    );
+    groupsKeepColumns(
       Database,
       require(path.join(__dirname, '..', 'build', 'database', 'migrations.js')),
       require(path.join(__dirname, '..', 'build', 'database', 'repositories', 'months.js'))

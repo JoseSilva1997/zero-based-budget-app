@@ -10,7 +10,7 @@ import { StoreProvider, useStore } from './store.jsx';
 import { Avatar, EmptyState, Icons, MsIcons, Section, Tile } from './ui/index.js';
 import { WalletSheet } from './Accounts.jsx';
 import { UploadSheet } from './Upload.jsx';
-import { AddGroupControl, GroupCard, NewMonthModal, useBudgetDrag } from './MonthGroups.jsx';
+import { AddGroupControl, GroupBoard, NewMonthModal, useBudgetDrag } from './MonthGroups.jsx';
 import { IncomeSheet } from './IncomePanel.jsx';
 import { MonthBar } from './MonthBar.jsx';
 import { MonthMoreMenu } from './MonthMenu.jsx';
@@ -100,23 +100,9 @@ function MonthBudgetScreen({ state, dispatch, currency, onNewMonth, panel, setPa
       </Section>
 
       {/* Two independent columns, so opening a card moves only the cards under
-          it in its own column. The order runs down the left column and on down
-          the right, so a drop line means what it shows: above or below that card. */}
-      <div className="group-grid">
-        {[0, 1].map((col) => (
-          <div key={col} className="group-col">
-            {mo.groups.map((g, i) => {
-              if ((i < Math.ceil(mo.groups.length / 2) ? 0 : 1) !== col) return null;
-              return (
-                <React.Fragment key={g.id}>
-                  <GroupCard group={g} groups={mo.groups} currency={currency} dispatch={dispatch} month={mid}
-                    accounts={state.settings.accounts} drag={drag} />
-                </React.Fragment>
-              );
-            })}
-          </div>
-        ))}
-      </div>
+          it in its own column. Each group keeps the column it was put in. */}
+      <GroupBoard groups={mo.groups} currency={currency} dispatch={dispatch} month={mid}
+        accounts={state.settings.accounts} drag={drag} />
 
       {mo.groups.length === 0 && (
         <EmptyState icon={Icons.budget} title="No groups in this month yet" className="no-groups">

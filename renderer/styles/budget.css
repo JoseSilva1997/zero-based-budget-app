@@ -208,8 +208,17 @@
 .add-item-empty { padding: 9px var(--space-4); color: var(--muted); font-size: var(--text-12); }
 
 /* ---- the group card ------------------------------------------------------ */
-.group-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; margin-bottom: 14px; }
+/* The columns stretch to the taller one's height, so the space under the
+   shorter column's last card still takes a dropped group. */
+.group-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: stretch; margin-bottom: 14px; }
 .group-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+/* Where a dragged group would land. Its negative margins take back its own
+   height and the gap it adds, so it sits in the middle of the gap and moves
+   no card; alone in an empty column it sits at the top. */
+.group-drop-line { flex: none; height: 3px; margin: calc((14px + 3px) / -2) 0; border-radius: 2px; background: var(--accent); pointer-events: none; }
+.group-drop-line:only-child { margin: 0; }
+/* Stacked below 1200px, an empty column has no height to drop into. */
+.group-grid.is-dragging-group .group-col.is-empty { min-height: 56px; }
 .group-col > .group-card { margin-bottom: 0; }
 .group-card { margin-bottom: 14px; overflow: hidden; transition: opacity .12s; }
 .panel.group-card { background: var(--raised); border-color: var(--rule); border-radius: var(--radius); }

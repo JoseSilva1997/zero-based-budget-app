@@ -80,6 +80,9 @@ export interface BudgetIncome {
 
 /** Month-independent: a group's name, kind and collapsed state apply to every
  *  month it shows in. */
+/** Month Budget's two columns: 0 left, 1 right. */
+export type GroupColumn = 0 | 1;
+
 export interface BudgetGroup {
   id: number;
   name: string;
@@ -90,6 +93,8 @@ export interface BudgetGroup {
   collapsed: number;
   archived: number;
   sort_order: number;
+  /** Month Budget's column: 0 left, 1 right. Global, like sort_order. */
+  col: GroupColumn;
   created_at: string;
   updated_at: string;
 }
@@ -270,6 +275,8 @@ export interface GroupRead {
   isSavings: boolean;
   collapsed: boolean;
   kind: GroupKind;
+  /** 0 left, 1 right: the column its card stays in on Month Budget. */
+  column: GroupColumn;
   items: ItemRead[];
 }
 

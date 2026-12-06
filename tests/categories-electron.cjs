@@ -377,6 +377,58 @@ app.whenReady().then(async () => {
       db.close();
     }
 
+    /* ---- each group keeps its column ---- */
+    {
+      const db = freshDb();
+      const cols = (mid) => months.getMonthTree(db, mid).groups.map((g) => [g.name, g.column]);
+      const sep = months.insertMonth(db, '2026-09');
+      const bills = months.addGroupToMonth(db, sep, 'Bills');
+      const fun = months.addGroupToMonth(db, sep, 'Fun');
+      const car = months.addGroupToMonth(db, sep, 'Car');
+      const pets = months.addGroupToMonth(db, sep, 'Pets');
+      eq(cols(sep), [['Bills', 0], ['Fun', 1], ['Car', 0], ['Pets', 1]], 'a new group goes to the end of the shorter column, left on a tie');
+
+      // Adopting never moves a card: an existing group keeps its column, and a
+      // brand-new one takes the shorter column of the month it is made in.
+      const oct = months.insertMonth(db, '2026-10');
+      months.addGroupToMonth(db, oct, 'fun');
+      eq(cols(oct), [['Fun', 1]], 'an existing group keeps its column when a month adopts it');
+      months.addGroupToMonth(db, oct, 'Travel');
+      eq(cols(oct), [['Fun', 1], ['Travel', 0]], "a new group takes the shorter column in its month");
+      months.addItemByName(db, { monthId: oct, groupId: pets, name: 'Vet' });
+      eq(cols(oct), [['Fun', 1], ['Pets', 1], ['Travel', 0]], 'a line adopting its group keeps that column');
+      eq(cols(sep), [['Bills', 0], ['Fun', 1], ['Car', 0], ['Pets', 1]], 'adding groups elsewhere moves no card here');
+      const nov = months.copyMonth(db, sep, '2026-11', { copyIncome: false });
+      eq(cols(nov), cols(sep), 'a copied month lays its cards out as the source does');
+
+      // A swap trades both the place and the column.
+      months.swapGroups(db, bills, fun);
+      eq(cols(sep), [['Fun', 0], ['Bills', 1], ['Car', 0], ['Pets', 1]], 'a swap trades order and column');
+
+      // A move puts a group into a column, before a card or at its end.
+      months.moveGroupTo(db, pets, 0, car);
+      eq(cols(sep), [['Fun', 0], ['Bills', 1], ['Pets', 0], ['Car', 0]], 'a move lands before the card it names');
+      months.moveGroupTo(db, bills, 0, null);
+      eq(cols(sep), [['Fun', 0], ['Pets', 0], ['Car', 0], ['Bills', 0]], 'with no card named it goes to the end of the column');
+      months.moveGroupTo(db, car, 1, null);
+      eq(cols(sep), [['Fun', 0], ['Pets', 0], ['Bills', 0], ['Car', 1]], 'into an empty column');
+      months.moveGroupTo(db, bills, 1, car);
+      eq(cols(sep), [['Fun', 0], ['Pets', 0], ['Bills', 1], ['Car', 1]], 'and across, before a card there');
+      const before = cols(sep);
+      months.moveGroupTo(db, 999999, 0, null);
+      months.moveGroupTo(db, bills, 0, bills);
+      months.moveGroupTo(db, bills, 0, 999999);
+      months.moveGroupTo(db, bills, 0, car); // Car is in the right column
+      months.moveGroupTo(db, bills, 2, null);
+      eq(cols(sep), before, 'a missing group, itself, a card in the other column or no such column changes nothing');
+
+      // Up and down stay inside the column.
+      months.reorderGroups(db, car, bills, false);
+      eq(cols(sep), [['Fun', 0], ['Pets', 0], ['Car', 1], ['Bills', 1]], 'a reorder keeps the column');
+      eq(db.pragma('foreign_key_check'), [], 'no dangling references');
+      db.close();
+    }
+
     /* ---- groups: shared by every month, deleted from one ---- */
     {
       const db = freshDb();

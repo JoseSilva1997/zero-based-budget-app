@@ -19,6 +19,7 @@ import type {
   BudgetItem,
   BudgetItemActualEntry,
   Category,
+  GroupColumn,
   GroupKind,
   MonthTree,
   MonthPeriod,
@@ -88,6 +89,8 @@ export interface NewGroup {
   kind: GroupKind;
   sort_order: number;
   collapsed: number;
+  /** Month Budget's column, 0 left (the default) or 1 right. */
+  col?: GroupColumn;
 }
 
 /** Groups are month-independent: a new one is in no month until a month
@@ -95,10 +98,10 @@ export interface NewGroup {
 export function insertGroup(db: Database.Database, g: NewGroup): number {
   const info = db
     .prepare(
-      `INSERT INTO budget_groups (name, kind, sort_order, collapsed)
-       VALUES (@name, @kind, @sort_order, @collapsed)`
+      `INSERT INTO budget_groups (name, kind, sort_order, collapsed, col)
+       VALUES (@name, @kind, @sort_order, @collapsed, @col)`
     )
-    .run(g);
+    .run({ ...g, col: g.col ?? 0 });
   return Number(info.lastInsertRowid);
 }
 
@@ -181,10 +184,10 @@ export function findGroupByName(
 
 /**
  * Finds or makes a global group by name: a group with that normalised name is
- * reused, or a new one is created at the end. Adopts it into no month (see
- * addGroupToMonth). Returns the group's id.
+ * reused as it is, or a new one is created at the end of the order, in column
+ * 'col'. Adopts it into no month (see addGroupToMonth). Returns the group's id.
  */
-export function addGroupByName(db: Database.Database, name: string): number {
+export function addGroupByName(db: Database.Database, name: string, col: GroupColumn = 0): number {
   const tx = db.transaction(() => {
     const existing = findGroupByName(db, name);
     if (existing) return existing.id;
@@ -193,6 +196,7 @@ export function addGroupByName(db: Database.Database, name: string): number {
       kind: 'spend',
       collapsed: 0,
       sort_order: nextGroupSort(db),
+      col,
     });
   });
   return tx();
@@ -206,15 +210,30 @@ export function adoptGroup(db: Database.Database, monthId: number, groupId: numb
   ).run(monthId, groupId);
 }
 
+/** The column with fewer of 'monthId''s groups in it, the left on a tie:
+ *  where a group made in that month goes. */
+export function shorterColumn(db: Database.Database, monthId: number): GroupColumn {
+  const row = db
+    .prepare(
+      `SELECT COALESCE(SUM(g.col = 0), 0) AS l, COALESCE(SUM(g.col = 1), 0) AS r
+         FROM budget_groups g JOIN budget_month_groups mg ON mg.group_id = g.id
+        WHERE mg.budget_month_id = ?`
+    )
+    .get(monthId) as { l: number; r: number };
+  return row.r < row.l ? 1 : 0;
+}
+
 /**
  * The Add group field: the global group with that normalised name, or a new
- * one, adopted by 'monthId' only. Returns the group's id.
+ * one, adopted by 'monthId' only. Returns the group's id. A group that exists
+ * keeps its column; a new one goes at the end of this month's shorter column,
+ * so adding a group never moves a card already there.
  */
 export function addGroupToMonth(db: Database.Database, monthId: number, name: string): number {
   const tx = db.transaction(() => {
     const month = db.prepare(`SELECT id FROM budget_months WHERE id = ?`).get(monthId);
     if (!month) throw new Error('That month is no longer in your budget, so the group could not be added.');
-    const id = addGroupByName(db, name);
+    const id = addGroupByName(db, name, shorterColumn(db, monthId));
     adoptGroup(db, monthId, id);
     return id;
   });
@@ -464,7 +483,8 @@ function writeOrder(db: Database.Database, table: string, orderedIds: number[]):
 /**
  * Move group 'id' relative to 'targetId': both ids must exist and differ, and
  * 'after' inserts past the target. Groups are shared by every month, so the
- * order is too.
+ * order is too. The column is left alone: the keyboard's up and down use
+ * this with a neighbour in the same column.
  */
 export function reorderGroups(
   db: Database.Database,
@@ -487,8 +507,9 @@ export function reorderGroups(
 }
 
 /**
- * Swap groups 'id' and 'targetId': each takes the other's place and the rest
- * stay where they are. Groups are shared by every month, so the order is too.
+ * Swap groups 'id' and 'targetId': each takes the other's place and column,
+ * and the rest stay where they are. Groups are shared by every month, so the
+ * order and the columns are too.
  */
 export function swapGroups(db: Database.Database, id: number, targetId: number): void {
   const ids = (
@@ -501,7 +522,46 @@ export function swapGroups(db: Database.Database, id: number, targetId: number):
 
   ids[a] = targetId;
   ids[b] = id;
-  writeOrder(db, 'budget_groups', ids);
+  db.transaction(() => {
+    const colOf = db.prepare(`SELECT col FROM budget_groups WHERE id = ?`).pluck();
+    const setCol = db.prepare(`UPDATE budget_groups SET col = ? WHERE id = ?`);
+    const [ca, cb] = [colOf.get(id), colOf.get(targetId)];
+    writeOrder(db, 'budget_groups', ids);
+    setCol.run(cb, id);
+    setCol.run(ca, targetId);
+  })();
+}
+
+/**
+ * Move group 'id' into column 'col' (0 left, 1 right), just before group
+ * 'beforeId', or with null at the end of the column. 'beforeId' must be in
+ * that column; a missing group, a drop before itself or another column
+ * changes nothing. The order is global, so "just before" holds in every
+ * month that shows both, and "the end" is the end of the whole order.
+ */
+export function moveGroupTo(
+  db: Database.Database,
+  id: number,
+  col: number,
+  beforeId: number | null
+): void {
+  if (col !== 0 && col !== 1) return;
+  const rows = db.prepare(`SELECT id, col FROM budget_groups ORDER BY sort_order, id`).all() as Array<{
+    id: number;
+    col: number;
+  }>;
+  const ids = rows.map((r) => r.id);
+  if (!ids.includes(id)) return;
+  if (beforeId != null) {
+    const before = rows.find((r) => r.id === beforeId);
+    if (!before || beforeId === id || before.col !== col) return;
+  }
+  ids.splice(ids.indexOf(id), 1);
+  ids.splice(beforeId == null ? ids.length : ids.indexOf(beforeId), 0, id);
+  db.transaction(() => {
+    writeOrder(db, 'budget_groups', ids);
+    db.prepare(`UPDATE budget_groups SET col = ? WHERE id = ?`).run(col, id);
+  })();
 }
 
 /** The month a plan line belongs to, or undefined when it is gone. */
@@ -833,6 +893,7 @@ function toGroupRead(db: Database.Database, g: BudgetGroup, monthId: number | nu
     isSavings: g.kind === 'savings',
     collapsed: !!g.collapsed,
     kind: g.kind,
+    column: g.col === 1 ? 1 : 0,
     items: monthId == null ? [] : listItems(db, monthId, g.id).map((it) => toItemRead(db, it)),
   };
 }

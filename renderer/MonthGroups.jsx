@@ -84,14 +84,21 @@ function announce(message) {
 }
 
 /* The handle reorders by mouse (HTML5 drag on the row) or by keyboard. Both
-   live here so the two paths cannot drift apart. */
-function DragHandle({ label, onGrab, onRelease, onMove, className = "",
+   live here so the two paths cannot drift apart. Up and down call 'onMove';
+   left and right call 'onAcross' when there is one (a group card's handle,
+   which moves the group to the other column). */
+function DragHandle({ label, onGrab, onRelease, onMove, onAcross, className = "",
   title = "Drag to reorder, or focus this and press the up and down arrow keys" }) {
   return (
     <button type="button" className={cx("drag-handle", className)} aria-label={label}
       title={title}
       onMouseDown={onGrab} onMouseUp={onRelease} onBlur={onRelease}
       onKeyDown={(e) => {
+        if (onAcross && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+          e.preventDefault();
+          onAcross(e.key === "ArrowLeft" ? -1 : 1);
+          return;
+        }
         if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
         e.preventDefault(); // otherwise the page scrolls out from under the row
         onMove(e.key === "ArrowUp" ? -1 : 1);
@@ -112,9 +119,11 @@ function DragHandle({ label, onGrab, onRelease, onMove, className = "",
    every handler takes the id it acts on, so each caller binds itself instead
    of being handed a pre-bound arrow per row.
 
-   'group' is the id being dragged; 'overGroup' is { id, after } for the card
-   the pointer is over and which half of it. 'item' is { id, groupId };
-   'overItem' is { groupId, targetId }, where a null targetId means append. */
+   'group' is the id being dragged; 'overGroup' is where a drop would land
+   (see groupDropTarget): { swap: id } for the card it would swap with, or
+   { column, beforeId } for a place in a column, a null beforeId for its end.
+   'item' is { id, groupId }; 'overItem' is { groupId, targetId }, where a
+   null targetId means append. */
 function useBudgetDrag(month, dispatch) {
   const [group, setGroup] = useState(null);
   const [overGroup, setOverGroup] = useState(null);
@@ -132,15 +141,101 @@ function useBudgetDrag(month, dispatch) {
        and a later drop misread as the wrong one. */
     startGroup: (id) => { setItem(null); setGroup(id); },
     startItem: (groupId, id) => { setGroup(null); setItem({ id, groupId }); },
-    overGroupAt: (id, after) => { if (group) setOverGroup({ id, after }); },
+    // Every pointer move fires this, so an unchanged target keeps its object
+    // and React skips the render.
+    overGroupAt: (target) => {
+      if (group) setOverGroup((cur) => (sameDropTarget(cur, target) ? cur : target));
+    },
     overItemAt: (groupId, targetId) => { if (item) setOverItem({ groupId, targetId }); },
-    dropGroup: (targetId) => {
-      if (group && targetId && group !== targetId) {
-        dispatch({ type: "swapGroups", month, groupId: group, targetId });
+    dropGroup: (target) => {
+      if (group && target) {
+        if (target.swap != null) dispatch({ type: "swapGroups", month, groupId: group, targetId: target.swap });
+        else dispatch({ type: "moveGroup", month, groupId: group, column: target.column, beforeId: target.beforeId });
       }
       endGroup();
     },
   };
+}
+
+/* ---- the two columns ----------------------------------------------------
+   Each group stores its column (0 left, 1 right), global like its order, so
+   a card stays where it was put: adopting or adding a group never pushes
+   another across. A column lists its groups in the global order. */
+const COLUMN_NAMES = ["left", "right"];
+const columnOf = (g) => (g.column === 1 ? 1 : 0);
+function groupColumns(groups) {
+  return [0, 1].map((c) => groups.filter((g) => columnOf(g) === c));
+}
+
+/* Where the dragged group would land, or null when the drop would change
+   nothing: a swap with itself, or a place it already holds (just before
+   itself, or just before the card that follows it). */
+function groupDropTarget(groups, dragId, target) {
+  if (!dragId || !target) return null;
+  if (target.swap != null) return target.swap === dragId ? null : target;
+  const list = groupColumns(groups)[target.column];
+  const at = list.findIndex((g) => g.id === dragId);
+  if (at >= 0) {
+    const next = list[at + 1] ? list[at + 1].id : null;
+    if (target.beforeId === dragId || target.beforeId === next) return null;
+  }
+  return target;
+}
+
+function sameDropTarget(a, b) {
+  if (!a || !b) return a === b;
+  return a.swap === b.swap && a.column === b.column && a.beforeId === b.beforeId;
+}
+
+/* How far into a card from its top or bottom edge a drop still means "put it
+   next to this card" rather than "swap with it". At most a quarter of the
+   card, so a collapsed card keeps a middle to swap on. */
+const DROP_EDGE = 28;
+
+/* The month's group cards in their two columns, and the drops between them.
+   A drop on a card is the card's (a swap, or its top or bottom edge); a drop
+   anywhere else in a column, the gaps between cards and the space under the
+   last one, goes before the first card whose middle is below the pointer, or
+   at the column's end. A line shows where while dragging. Below 1200px the
+   columns stack, the left above the right. */
+function GroupBoard({ groups, currency, dispatch, month, accounts, drag }) {
+  const columns = groupColumns(groups);
+  const at = drag.group && drag.overGroup && drag.overGroup.swap == null ? drag.overGroup : null;
+  const gapAt = (e, column) => {
+    const cards = [...e.currentTarget.querySelectorAll(":scope > .group-card")];
+    const below = cards.find((el) => {
+      const r = el.getBoundingClientRect();
+      return e.clientY < r.top + r.height / 2;
+    });
+    return groupDropTarget(groups, drag.group, { column, beforeId: below ? Number(below.dataset.groupId) : null });
+  };
+  // One key wherever it is, so the line moves rather than remounting.
+  const line = <div key="drop-line" className="group-drop-line" aria-hidden="true" />;
+  return (
+    <div className={cx("group-grid", drag.group && "is-dragging-group")}>
+      {columns.map((list, column) => (
+        <div key={column} className={cx("group-col", list.length === 0 && "is-empty")}
+          onDragOver={(e) => {
+            if (!drag.group) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            drag.overGroupAt(gapAt(e, column));
+          }}
+          onDrop={(e) => {
+            if (!drag.group) return;
+            e.preventDefault();
+            drag.dropGroup(gapAt(e, column));
+          }}>
+          {list.flatMap((g) => [
+            at && at.column === column && at.beforeId === g.id ? line : null,
+            <GroupCard key={g.id} group={g} groups={groups} currency={currency} dispatch={dispatch} month={month}
+              accounts={accounts} drag={drag} />,
+          ])}
+          {at && at.column === column && at.beforeId == null ? line : null}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /* ---- moving an item to another group ------------------------------------
@@ -559,7 +654,24 @@ function GroupCard({ group, groups, currency, dispatch, month, accounts, drag })
   const cardRef = useRef(null);
   const isDragging = drag.group === group.id;
   // The group the dragged one would swap places with.
-  const isSwapTarget = !!drag.group && drag.group !== group.id && !!drag.overGroup && drag.overGroup.id === group.id;
+  const isSwapTarget = !!drag.group && !!drag.overGroup && drag.overGroup.swap === group.id;
+  const column = columnOf(group);
+  const colGroups = groupColumns(groups)[column];
+  const colIndex = colGroups.findIndex((g) => g.id === group.id);
+  const side = COLUMN_NAMES[column];
+  /* The middle of the card swaps; its top edge goes before it, and its bottom
+     edge before the card under it, or at the column's end. */
+  const groupDropAt = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const edge = Math.min(DROP_EDGE, r.height / 4);
+    let target = { swap: group.id };
+    if (e.clientY < r.top + edge) target = { column, beforeId: group.id };
+    else if (e.clientY > r.bottom - edge) {
+      const next = colGroups[colIndex + 1];
+      target = { column, beforeId: next ? next.id : null };
+    }
+    return groupDropTarget(groups, drag.group, target);
+  };
   const [moveItemToGroup, moveQuestion] = useMoveItem(month, dispatch, groups);
   // A group takes its items and their spending with it - count both so the
   // confirm can say exactly what is about to go.
@@ -628,26 +740,55 @@ function GroupCard({ group, groups, currency, dispatch, month, accounts, drag })
     dispatch({ type: "reorderItem", month, groupId: group.id, itemId, targetId: target.id });
     announce(`${name} moved to position ${from + dir + 1} of ${group.items.length} in ${group.name}.`);
   };
-  const groupIndex = groups.findIndex(g => g.id === group.id);
+  // Up and down: one place within its column.
   const moveGroup = (dir) => {
-    const target = groupIndex < 0 ? null : groups[groupIndex + dir];
-    if (!target) { announce(`${group.name} is already the ${dir < 0 ? "first" : "last"} group.`); return; }
+    const target = colIndex < 0 ? null : colGroups[colIndex + dir];
+    if (!target) { announce(`${group.name} is already ${dir < 0 ? "first" : "last"} in the ${side} column.`); return; }
     dispatch({ type: "reorderGroup", month, groupId: group.id, targetId: target.id, after: dir > 0 });
-    announce(`${group.name} moved to position ${groupIndex + dir + 1} of ${groups.length}.`);
+    announce(`${group.name} moved to position ${colIndex + dir + 1} of ${colGroups.length} in the ${side} column.`);
+  };
+  /* Left and right: to the other column, at the same position or its end.
+     The card remounts under the other column, so the handle takes focus back
+     once the month has been read again. */
+  const moveAcross = (dir) => {
+    const to = dir < 0 ? 0 : 1;
+    if (to === column) { announce(`${group.name} is already in the ${COLUMN_NAMES[to]} column.`); return; }
+    const other = groupColumns(groups)[to];
+    const before = other[colIndex] || null;
+    Promise.resolve(dispatch({ type: "moveGroup", month, groupId: group.id, column: to, beforeId: before ? before.id : null }))
+      .then(() => requestAnimationFrame(() => {
+        const card = document.getElementById(groupCardId(group.id));
+        const handle = card && card.querySelector(".group-head-handle");
+        if (handle) handle.focus();
+      }));
+    announce(`${group.name} moved to the ${COLUMN_NAMES[to]} column, position ${before ? colIndex + 1 : other.length + 1} of ${other.length + 1}.`);
   };
   return (
-    <div ref={cardRef} id={groupCardId(group.id)} className={cx("panel is-raised fade-in group-card", group.isSavings && "is-savings", over && "is-over", isSwapTarget && "is-swap-target", isDragging && "is-dragging")} draggable={grabbed}
+    <div ref={cardRef} id={groupCardId(group.id)} data-group-id={group.id} className={cx("panel is-raised fade-in group-card", group.isSavings && "is-savings", over && "is-over", isSwapTarget && "is-swap-target", isDragging && "is-dragging")} draggable={grabbed}
       onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; drag.startGroup(group.id); }}
-      onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; const r = e.currentTarget.getBoundingClientRect(); drag.overGroupAt(group.id, e.clientY > r.top + r.height / 2); }}
-      onDrop={(e) => { e.preventDefault(); drag.dropGroup(group.id); }}
+      /* A group dragged over a card is the card's to place, not the column's. */
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!drag.group) return;
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "move";
+        drag.overGroupAt(groupDropAt(e));
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        if (!drag.group) { drag.endGroup(); return; }
+        e.stopPropagation();
+        drag.dropGroup(groupDropAt(e));
+      }}
       onDragEnd={() => { setGrabbed(false); drag.endGroup(); }}>
       <div className="group-head-row">
       {/* 'is-collapsed' is what tells the stylesheet this handle is the card's
           bottom-left corner as well as its top-left one: a collapsed group
           renders nothing below its header. */}
-      <DragHandle label={`Reorder group ${group.name}, ${groupIndex + 1} of ${groups.length}`}
+      <DragHandle label={`Reorder group ${group.name}, ${colIndex + 1} of ${colGroups.length} in the ${side} column`}
+        title="Drag onto a group to swap the two, or between groups to move it there. Or focus this: up and down move it in its column, left and right to the other column"
         className={cx("drag-handle-group group-head-handle", over && "is-over", group.isSavings && "is-savings", group.collapsed && "is-collapsed")}
-        onGrab={() => setGrabbed(true)} onRelease={() => setGrabbed(false)} onMove={moveGroup} />
+        onGrab={() => setGrabbed(true)} onRelease={() => setGrabbed(false)} onMove={moveGroup} onAcross={moveAcross} />
       {/* .group-head is the page's one washed band: it makes a group header
           read as a header rather than as the darkest, and so apparently
           deepest, strip in its own card. A drop target still overrides it -
@@ -903,4 +1044,4 @@ function AddGroupControl({ month, dispatch }) {
   );
 }
 
-export { AddGroupControl, Collapse, GroupCard, NewMonthModal, useBudgetDrag, allocFieldId, focusAllocated };
+export { AddGroupControl, Collapse, GroupBoard, GroupCard, NewMonthModal, useBudgetDrag, allocFieldId, focusAllocated };
