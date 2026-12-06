@@ -119,7 +119,7 @@ function MoneyInput({ value, onCommit, currency = "$", className = "", placehold
    A month takes dates from the 1st of the month before to its own last day
    (its budget is made on the last Friday of the month before). The field
    holds a full "YYYY-MM-DD" and shows the day alone in the month itself, or
-   "30 Oct" in the month before. Typing a day keeps the month the date is in;
+   "30 Oct" in the month before ('withMonth' always shows the month). Typing a day keeps the month the date is in;
    a month can follow it ("30 oct", "30/10"). The arrows step a day at a time,
    across into the month before and back, held inside that range.
 
@@ -127,8 +127,8 @@ function MoneyInput({ value, onCommit, currency = "$", className = "", placehold
    never writes. 'onEnter' makes Enter submit rather than just blur, and
    receives the date directly: the commit that goes with it only lands in
    state after this keystroke. */
-function DayField({ date, monthId, onCommit, onEnter, inputRef, autoFocus = false, title = "Date spent", tray = false }) {
-  const label = entryDayLabel(date, monthId);
+function DayField({ date, monthId, onCommit, onEnter, inputRef, autoFocus = false, title = "Date spent", tray = false, withMonth = false }) {
+  const label = entryDayLabel(date, monthId, withMonth);
   const [txt, setTxt] = useState(label);
   // The date the arrows reached: its label alone can't say which month a bare
   // day is in once a step has crossed between the two.
@@ -138,11 +138,11 @@ function DayField({ date, monthId, onCommit, onEnter, inputRef, autoFocus = fals
   const shown = stepped || date;
   // Text that can't be read, or that is still the label, keeps the date as it
   // is: an existing entry outside the range is never moved by a touch.
-  const parsed = () => (txt === entryDayLabel(shown, monthId) ? shown : parseEntryDay(txt, monthId, shown) || date);
+  const parsed = () => (txt === entryDayLabel(shown, monthId, withMonth) ? shown : parseEntryDay(txt, monthId, shown) || date);
   const resolve = () => {
     const v = parsed();
     setStepped(null);
-    setTxt(entryDayLabel(v, monthId));
+    setTxt(entryDayLabel(v, monthId, withMonth));
     return v;
   };
   const commit = () => {
@@ -155,7 +155,7 @@ function DayField({ date, monthId, onCommit, onEnter, inputRef, autoFocus = fals
   const step = (delta) => {
     const v = stepEntryDate(monthId, parsed(), delta);
     setStepped(v);
-    setTxt(entryDayLabel(v, monthId));
+    setTxt(entryDayLabel(v, monthId, withMonth));
   };
   return (
     <input ref={inputRef} autoFocus={autoFocus} className={cx("minput num day", tray && "tray")} value={txt} inputMode="numeric" title={title} aria-label={title}
@@ -184,10 +184,10 @@ function DayField({ date, monthId, onCommit, onEnter, inputRef, autoFocus = fals
 /* No `style` prop on any of the three fields in this file: static rules belong
    in a class. Inline styling is reserved for values only known at runtime,
    which is what Avatar's own style is (its size prop and its member's colour). */
-function TextInline({ value, onCommit, className = "", placeholder = "", col, label, allowEmpty = false, disabled, maxLength }) {
+function TextInline({ value, onCommit, className = "", placeholder = "", col, label, allowEmpty = false, disabled, maxLength, autosize = false }) {
   const [txt, setTxt] = useState(value);
   useEffect(() => { setTxt(value); }, [value]);
-  return (
+  const field = (
     <input className={`tinput ${className}`} value={txt} placeholder={placeholder}
       data-col={col} aria-label={label} disabled={disabled} maxLength={maxLength}
       onChange={(e) => setTxt(e.target.value)}
@@ -200,6 +200,16 @@ function TextInline({ value, onCommit, className = "", placeholder = "", col, la
         }
         if (e.key === "Escape") { setTxt(value); e.target.blur(); }
       }} />
+  );
+  if (!autosize) return field;
+  /* As wide as its text: a hidden copy of the text, set in the same classes,
+     gives the shared grid cell its width, and the field fills the cell. It
+     shrinks again when the room runs out (see .autosize in controls.css). */
+  return (
+    <span className="autosize">
+      <span className={`tinput autosize-ghost ${className}`} aria-hidden="true">{txt || placeholder}</span>
+      {field}
+    </span>
   );
 }
 

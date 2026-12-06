@@ -5,7 +5,7 @@
    2. Starts the renderer bundle in esbuild watch mode (rebuilds on save).
    3. Launches Electron.
 
-   Edit a renderer .jsx or app.css and save: the watcher rebuilds and the app
+   Edit a renderer .jsx or stylesheet and save: the watcher rebuilds and the app
    reloads itself (electron-reload, wired up in main/index.ts). Edit main/preload
    TypeScript and you'll need to restart this command, since tsc only runs once
    here.

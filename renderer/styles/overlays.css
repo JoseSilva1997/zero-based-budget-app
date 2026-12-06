@@ -69,6 +69,7 @@
   display: flex; flex-direction: column; overflow: hidden; animation: pop .24s;
 }
 .sheet-head { display: flex; align-items: center; gap: var(--space-6); padding: 18px var(--space-7); border-bottom: 1px solid var(--rule); }
+.sheet-foot { flex: none; padding: var(--space-5) var(--space-7); border-top: 1px solid var(--rule); }
 .sheet-body { overflow-y: auto; padding: var(--space-7) var(--space-7) var(--space-8); flex: 1; }
 .sheet-body::-webkit-scrollbar, .scroll-list::-webkit-scrollbar { width: 10px; }
 /* The thumb is ringed in the surface behind it, which is the one thing that

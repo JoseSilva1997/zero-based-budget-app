@@ -193,7 +193,7 @@ function GroupSpendChart({ series, ctx, currency, now }) {
     ? `in ${monthLabel(shown).short}`
     : `in the average of ${averageOver.length} ${finished.length ? "finished " : ""}month${averageOver.length === 1 ? "" : "s"}`;
   const summary = slices.length
-    ? `Pie chart of spending by group ${what}, ${money(total)} in all: `
+    ? `Donut chart of spending by group ${what}, ${money(total)} in all: `
       + slices.map((s) => `${s.name} ${money(s.value)}, ${Math.round(s.share * 100)}%`).join("; ") + "."
     : `No spending by group ${what}.`;
 
@@ -224,7 +224,7 @@ function GroupSpendChart({ series, ctx, currency, now }) {
                     canvas behind is a gradient, so no one stroke colour
                     matches it. No animation either: a slice growing in from
                     nothing on every month change reads as the data changing. */}
-                <Pie data={slices} dataKey="value" nameKey="name" outerRadius="92%" startAngle={90} endAngle={-270}
+                <Pie data={slices} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="92%" cornerRadius={3} startAngle={90} endAngle={-270}
                   paddingAngle={slices.length > 1 ? 1.5 : 0} stroke="none" isAnimationActive={false}>
                   {slices.map((s) => <Cell key={s.id} fill={pieColor(s.slot)} />)}
                 </Pie>
@@ -240,6 +240,11 @@ function GroupSpendChart({ series, ctx, currency, now }) {
               </PieChart>
             </ResponsiveContainer>
           </ChartBody>
+          {/* The figure the slices add up to: the average month, or the month picked. */}
+          <div className="pie-centre" aria-hidden="true">
+            <span className="pie-centre-label">{shown ? monthLabel(shown).short : "Average"}</span>
+            <span className="num pie-centre-value">{money(total)}</span>
+          </div>
           </div>
           <ul className="pie-legend">
             {slices.map((s) => (

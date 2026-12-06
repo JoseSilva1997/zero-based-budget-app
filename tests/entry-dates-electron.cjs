@@ -77,6 +77,7 @@ function unitSuite() {
   eq("this month's date reads as its day", entryDayLabel('2026-11-05', '2026-11'), '5');
   eq("the month before's reads with its month", entryDayLabel('2026-10-30', '2026-11'), '30 Oct');
   eq('across the year as well', entryDayLabel('2026-12-31', '2027-01'), '31 Dec');
+  eq('with the month asked for, this month reads with its month too', entryDayLabel('2026-11-05', '2026-11', true), '5 Nov');
 
   const oct30 = '2026-10-30';
   eq('a typed day keeps the month the date is in', parseEntryDay('12', '2026-11', oct30), '2026-10-12');

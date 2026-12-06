@@ -28,7 +28,7 @@ The first version had a fixed headline (saved all time, share of income kept bac
 
   The same stat can be on more than one card with different choices, such as spending on Groceries and on Eating out.
 - **The charts below:** Saved each month, with Spending by group beside it; then Savings by goal adding up, Planned against spent, and When money leaves in the month. They show the last 12 months, the current one included.
-- **Spending by group** is a pie of where the spending went, savings groups left out. It opens on **All months (average)**: the average month over the finished months of the window, so half a month in progress does not shrink every slice. A select picks any one month of the window instead, the month in progress included, and a Total / % toggle shows each group as an amount or as its share. The legend beside the pie names every group with its figure; hovering a slice shows both the amount and the share. A group keeps its colour whichever month is shown. Past eight groups, the smallest fold into one grey "Other" slice. The month and the toggle are not remembered: the chart opens on the average, as amounts, each time.
+- **Spending by group** is a donut of where the spending went, savings groups left out, with the figure the slices add up to in the middle: "Average" over the average month, or the picked month's name over that month's total. It opens on **All months (average)**: the average month over the finished months of the window, so half a month in progress does not shrink every slice. A select picks any one month of the window instead, the month in progress included, and a Total / % toggle shows each group as an amount or as its share. The legend beside the pie names every group with its figure; hovering a slice shows both the amount and the share. A group keeps its colour whichever month is shown. Past eight groups, the smallest fold into one grey "Other" slice. The month and the toggle are not remembered: the chart opens on the average, as amounts, each time.
 
 ### The stats
 
@@ -128,3 +128,4 @@ flowchart LR
 | 2026-10-31 | spending by group | A pie of spending by group beside Saved each month, for one month or the average month, as amounts or shares. |
 | 2026-10-31 | savings on spend cards | Average, Median and Total spent on… can be pointed at a savings group or category. |
 | 2026-11-29 | previous-month dates | Spending timing and "Day half the month's spending has gone" count an entry dated in the month before on day 1, not on its own day of the month. |
+| 2026-12-06 | Spending by group is a donut instead of a pie, with the total spent (the average month, or the month picked) in its centre. |

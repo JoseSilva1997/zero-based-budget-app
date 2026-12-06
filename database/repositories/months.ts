@@ -20,6 +20,7 @@ import type {
   Category,
   GroupKind,
   MonthTree,
+  MonthPeriod,
   IncomeRead,
   GroupRead,
   ItemRead,
@@ -308,7 +309,7 @@ export function removeIncome(db: Database.Database, id: number): void {
 export function updateGroup(
   db: Database.Database,
   id: number,
-  fields: Partial<Pick<BudgetGroup, 'name' | 'kind' | 'collapsed' | 'sort_order'>>
+  fields: Partial<Pick<BudgetGroup, 'name' | 'kind' | 'collapsed' | 'sort_order' | 'icon' | 'icon_color'>>
 ): void {
   if (fields.name !== undefined) {
     const clash = findGroupByName(db, fields.name, id);
@@ -461,6 +462,24 @@ export function reorderGroups(
   ids.splice(from, 1);
   const dest = ids.indexOf(targetId);
   ids.splice(dest + (after ? 1 : 0), 0, id);
+  writeOrder(db, 'budget_groups', ids);
+}
+
+/**
+ * Swap groups 'id' and 'targetId': each takes the other's place and the rest
+ * stay where they are. Groups are shared by every month, so the order is too.
+ */
+export function swapGroups(db: Database.Database, id: number, targetId: number): void {
+  const ids = (
+    db.prepare(`SELECT id FROM budget_groups ORDER BY sort_order, id`).all() as Array<{ id: number }>
+  ).map((r) => r.id);
+
+  const a = ids.indexOf(id);
+  const b = ids.indexOf(targetId);
+  if (a === -1 || b === -1 || a === b) return;
+
+  ids[a] = targetId;
+  ids[b] = id;
   writeOrder(db, 'budget_groups', ids);
 }
 
@@ -772,6 +791,8 @@ function toGroupRead(db: Database.Database, g: BudgetGroup, monthId: number | nu
   return {
     id: g.id,
     name: g.name,
+    icon: g.icon,
+    iconColor: g.icon_color,
     isSavings: g.kind === 'savings',
     collapsed: !!g.collapsed,
     kind: g.kind,
@@ -828,6 +849,54 @@ export function getActualById(db: Database.Database, id: number): ActualRead | u
   return row ? toActualRead(db, row) : undefined;
 }
 
+/* ---------- the days a month counts -------------------------------------- */
+
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+
+/** The last Friday of the month 'offset' months from 'month' ("YYYY-MM"). */
+function lastFriday(month: string, offset = 0): string {
+  const [y, m] = month.split('-').map(Number);
+  const end = new Date(Date.UTC(y, m + offset, 0));
+  // getUTCDay: Sunday 0 ... Friday 5.
+  end.setUTCDate(end.getUTCDate() - ((end.getUTCDay() + 2) % 7));
+  return isoDay(end);
+}
+
+/** A month runs to its last Friday, and from the day after the month before
+ *  ends, unless either date was picked. */
+export function monthPeriod(db: Database.Database, month: BudgetMonth): MonthPeriod {
+  const [y, m] = month.month.split('-').map(Number);
+  const prevKey = isoDay(new Date(Date.UTC(y, m - 2, 1))).slice(0, 7);
+  const prevEnd = getMonthByKey(db, prevKey)?.period_to ?? lastFriday(month.month, -1);
+  const dayAfter = new Date(`${prevEnd}T00:00:00Z`);
+  dayAfter.setUTCDate(dayAfter.getUTCDate() + 1);
+  return { from: month.period_from ?? isoDay(dayAfter), to: month.period_to ?? lastFriday(month.month) };
+}
+
+/** Stores a picked first or last day; null goes back to the default. A key
+ *  left out is not touched. */
+export function setMonthPeriod(
+  db: Database.Database, monthId: number, patch: { from?: string | null; to?: string | null }
+): void {
+  const tx = db.transaction(() => {
+    const read = () => db.prepare(`SELECT * FROM budget_months WHERE id = ?`).get(monthId) as
+      | BudgetMonth
+      | undefined;
+    if (!read()) throw new Error('That month is no longer in your budget.');
+    for (const key of ['from', 'to'] as const) {
+      const value = patch[key];
+      if (value === undefined) continue;
+      if (value !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value)))) {
+        throw new Error('That is not a date, so nothing changed.');
+      }
+      db.prepare(`UPDATE budget_months SET period_${key} = ? WHERE id = ?`).run(value, monthId);
+    }
+    const period = monthPeriod(db, read() as BudgetMonth);
+    if (period.from > period.to) throw new Error("A month can't end before it starts, so nothing changed.");
+  });
+  tx();
+}
+
 /** The nested month tree (incomes + groups -> items -> actuals) for 'month:get'. */
 export function getMonthTree(db: Database.Database, monthId: number): MonthTree | null {
   const month = db.prepare(`SELECT * FROM budget_months WHERE id = ?`).get(monthId) as
@@ -837,6 +906,7 @@ export function getMonthTree(db: Database.Database, monthId: number): MonthTree 
   return {
     id: month.id,
     month: month.month,
+    period: monthPeriod(db, month),
     incomes: listIncomes(db, monthId).map((inc) => toIncomeRead(db, inc)),
     groups: listGroups(db, monthId).map((g) => toGroupRead(db, g, monthId)),
   };

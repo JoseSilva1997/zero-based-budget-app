@@ -219,9 +219,9 @@ window.api = {
     if (server.bankStatusError) throw new Error(server.bankStatusError);
     return server.bankStatus || { encryptionAvailable: true, hasKey: false, accounts: [] };
   },
-  bankSyncFetch: async (monthId, accountId, from) => {
+  bankSyncFetch: async (monthId, accountId, from, to, keys) => {
     if (server.fetchRefusal) throw new Error(server.fetchRefusal);
-    server.calls.fetched.push([monthId, accountId, from]);
+    server.calls.fetched.push([monthId, accountId, from, keys]);
     return { id: 300 + server.calls.fetched.length, batchId: 7, filename: 'Bank, 2026-10', rowCount: 2 };
   },
   accountSetBank: async (accountId, bankId, product) => {
@@ -416,15 +416,16 @@ function unitTests() {
   check('unit: an account of only transfers has no section of its own', !split.sections.some((s) => s.entry === B));
   const empty = splitTransfers([{ entry: A, rows: [] }]);
   check('unit: nothing in, nothing out', empty.sections.length === 0 && empty.transfers.length === 0, JSON.stringify(empty));
-  // The dates Fetch from bank may start on: the 1st of the month before to the
-  // end, which is the month's last day or today, whichever comes first.
+  // The dates Fetch from bank offers: from the 1st of the month before ('min')
+  // to the month's last day or today, whichever comes first ('max'). It starts
+  // on the 1st and ends on the last Friday, or on 'max' if that is sooner.
   const w = (m, y, mo, d) => JSON.stringify(fetchWindow(m, new Date(y, mo - 1, d, 15, 0)));
-  check('unit: a past month starts on its 1st and ends on its last day',
-    w('2026-10', 2026, 12, 1) === '{"min":"2026-09-01","from":"2026-10-01","to":"2026-10-31"}', w('2026-10', 2026, 12, 1));
-  check('unit: this month ends today', w('2026-12', 2026, 12, 14) === '{"min":"2026-11-01","from":"2026-12-01","to":"2026-12-14"}', w('2026-12', 2026, 12, 14));
+  check('unit: a past month starts on its 1st and ends on its last Friday',
+    w('2026-10', 2026, 12, 1) === '{"min":"2026-09-01","from":"2026-10-01","to":"2026-10-30","max":"2026-10-31"}', w('2026-10', 2026, 12, 1));
+  check('unit: this month ends today', w('2026-12', 2026, 12, 14) === '{"min":"2026-11-01","from":"2026-12-01","to":"2026-12-14","max":"2026-12-14"}', w('2026-12', 2026, 12, 14));
   check('unit: a month not started yet starts today, not after its end',
-    w('2026-12', 2026, 11, 27) === '{"min":"2026-11-01","from":"2026-11-27","to":"2026-11-27"}', w('2026-12', 2026, 11, 27));
-  check('unit: January can reach back to December', w('2027-01', 2027, 3, 2) === '{"min":"2026-12-01","from":"2027-01-01","to":"2027-01-31"}', w('2027-01', 2027, 3, 2));
+    w('2026-12', 2026, 11, 27) === '{"min":"2026-11-01","from":"2026-11-27","to":"2026-11-27","max":"2026-11-27"}', w('2026-12', 2026, 11, 27));
+  check('unit: January can reach back to December', w('2027-01', 2027, 3, 2) === '{"min":"2026-12-01","from":"2027-01-01","to":"2027-01-29","max":"2027-01-31"}', w('2027-01', 2027, 3, 2));
 }
 
 // A step that throws ends the run as one failed check, so the checks before
@@ -906,18 +907,25 @@ async function runSuite() {
   check('it starts on the 1st of the month', startIn() && startIn().value === '2026-10-01', startIn() && startIn().value);
   check('it can reach back to the 1st of the month before', startIn() && startIn().min === '2026-09-01', startIn() && startIn().min);
   check('and no later than the end', startIn() && startIn().max === '2026-10-31', startIn() && startIn().max);
-  check('the end is said beside it', fetchBox() && /to 31 Oct/.test(fetchBox().textContent), fetchBox() && fetchBox().textContent);
+  const endIn = () => byLabel('Fetch to');
+  check('the end is a date input, starting on the last Friday', endIn() && endIn().type === 'date' && endIn().value === '2026-10-30', endIn() && endIn().outerHTML);
+  // The accounts are in a dropdown of tickboxes, opened from its button.
+  const pick = () => fetchBox() && fetchBox().querySelector('[data-bank-pick]');
+  const ticks = () => [...document.querySelectorAll('.upload-bank-menu input[type="checkbox"]')];
+  check('the accounts are behind a dropdown, all of them chosen', pick() && /All accounts/.test(pick().textContent) && ticks().length === 0, pick() && pick().outerHTML);
+  await press(pick(), 'the accounts dropdown');
   check('a tickbox per linked bank account, by its label',
     tickFor('Example Bank Everyday ••1234') && tickFor('Example Bank Saver') && !tickFor('Other Bank Spare')
-    && fetchBox().querySelectorAll('input[type="checkbox"]').length === 2, fetchBox() && fetchBox().innerHTML.slice(0, 400));
+    && ticks().length === 2, document.body.innerHTML.slice(0, 200));
   check('all ticked to start with', tickFor('Example Bank Everyday ••1234') && tickFor('Example Bank Everyday ••1234').checked && tickFor('Example Bank Saver').checked);
   await press(tickFor('Example Bank Saver'), 'the Saver tickbox');
   check('unticking leaves it unticked', tickFor('Example Bank Saver') && !tickFor('Example Bank Saver').checked);
+  check('the dropdown says how many are chosen', pick() && /Example Bank Everyday/.test(pick().textContent), pick() && pick().textContent);
   await setValue(startIn(), '2026-09-15');
   check('the start can be changed', startIn() && startIn().value === '2026-09-15', startIn() && startIn().value);
   await press(fetchBtn(), 'Fetch from bank');
   check('only the ticked account is fetched, from the chosen start',
-    JSON.stringify(server.calls.fetched) === '[[1,1,"2026-09-15"]]', JSON.stringify(server.calls.fetched));
+    JSON.stringify(server.calls.fetched) === '[[1,1,"2026-09-15",["b1/a1"]]]', JSON.stringify(server.calls.fetched));
   await press(tickFor('Example Bank Everyday ••1234'), 'the Everyday tickbox');
   check('with none ticked, Fetch waits', fetchBtn() && fetchBtn().disabled, fetchBtn() && fetchBtn().outerHTML);
   const rangeHint = () => fetchBox() && fetchBox().querySelector('[data-bank-range]');
@@ -930,44 +938,44 @@ async function runSuite() {
   await setValue(startIn(), '2026-10-01');
   check('back in range, the hint goes and Fetch is ready', !rangeHint() && fetchBtn() && !fetchBtn().disabled, fetchBox() && fetchBox().textContent);
 
-  /* ---- 16. statements and Fetch from bank, side by side -------------- */
+  /* ---- 16. Fetch from bank above the statements, one column ---------- */
   // The page links the app's real stylesheet and the window is 1280 wide,
   // so these read layout, not class names.
   const statements = () => box() && box().querySelector('[data-upload-statements]');
   const bankSide = () => box() && box().querySelector('[data-bank-side]');
   const rect = (el) => el.getBoundingClientRect();
-  const sideBySide = () => {
+  const stacked = () => {
     const l = statements(), r = bankSide();
     if (!l || !r) return null;
-    const a = rect(l), b = rect(r), w = rect(box());
-    return { a, b, w };
+    return { st: rect(l), bank: rect(r), w: rect(box()) };
   };
-  let g = sideBySide();
-  check('the statements and the fetch are two columns of the box', !!g, box() && box().innerHTML.slice(0, 400));
+  let g = stacked();
+  check('the fetch and the statements are both in the box', !!g, box() && box().innerHTML.slice(0, 400));
   if (g) {
-    check('statements on the left, fetch on the right, on one row',
-      g.a.right <= g.b.left + 1 && Math.abs(g.a.top - g.b.top) < 2, JSON.stringify({ l: g.a, r: g.b }));
-    check('the two halves are about as wide as each other', Math.abs(g.a.width - g.b.width) < 4 && g.a.width > g.w.width * 0.4,
-      g.a.width + ' / ' + g.b.width + ' of ' + g.w.width);
-    check('the drop zone is in the statements column', statements().contains(box().querySelector('.upload-drop')));
+    check('the fetch is above the statements, in one column',
+      g.bank.bottom <= g.st.top + 1 && Math.abs(g.bank.left - g.st.left) < 2, JSON.stringify({ bank: g.bank, st: g.st }));
+    const or = box().querySelector('.upload-or');
+    check('an "or" sits between them', or && /^or$/.test(or.textContent.trim()) && rect(or).top >= g.bank.bottom - 1 && rect(or).bottom <= g.st.top + 1,
+      or ? JSON.stringify(rect(or)) : 'no .upload-or');
+    check('both are as wide as the box', g.st.width > g.w.width * 0.8 && g.bank.width > g.w.width * 0.8, g.st.width + ' / ' + g.bank.width + ' of ' + g.w.width);
+    check('the drop zone is in the statements section', statements().contains(box().querySelector('.upload-drop')));
     check('the fetch is in the other', bankSide().contains(fetchBox()) && !statements().contains(fetchBox()));
-    check('a hairline between them', parseFloat(getComputedStyle(bankSide()).borderLeftWidth) === 1, getComputedStyle(bankSide()).borderLeftWidth + ' vw ' + innerWidth);
-    check('the fetch column is headed Fetch from bank', /Fetch from bank/.test((bankSide().querySelector('.eyebrow') || {}).textContent || ''), bankSide().textContent);
+    check('the fetch section is headed Fetch from bank', /Fetch from bank/.test((bankSide().querySelector('.eyebrow') || {}).textContent || ''), bankSide().textContent);
   }
   check('linked, the fetch column is not marked disabled', bankSide() && !bankSide().classList.contains('is-disabled') && !bankSide().querySelector('[data-bank-none]'), bankSide() && bankSide().outerHTML.slice(0, 300));
 
-  // Files in the upload sit across the whole box, over both columns.
+  // Files in the upload sit across the whole box, over both sections.
   await choose(['wide-list.csv']);
   const list = box() && box().querySelector('.upload-files');
-  check('the file list spans the box, above the columns', list && statements() && !statements().contains(list) && rect(list).bottom <= rect(statements()).top + 1
+  check('the file list spans the box, above the sections', list && statements() && !statements().contains(list) && rect(list).bottom <= rect(statements()).top + 1
     && rect(list).width > rect(box()).width * 0.8, list && JSON.stringify(rect(list)));
 
-  // A refusal still shows, across the box under the columns.
+  // A refusal still shows, across the box under the sections.
   server.fetchRefusal = 'The bank has no transactions for that period.';
   await press(fetchBtn(), 'Fetch from bank, refused');
   server.fetchRefusal = null;
   const err = box() && box().querySelector('.upload-box-error');
-  check('the refusal is shown under both columns', err && /no transactions/.test(err.textContent) && statements()
+  check('the refusal is shown under both sections', err && /no transactions/.test(err.textContent) && statements()
     && rect(err).top >= rect(statements()).bottom - 1 && !bankSide().contains(err), err ? err.outerHTML : text().slice(0, 300));
 
   // No linked account: the column is still there, greyed, and says where to link one.
@@ -1001,15 +1009,15 @@ async function runSuite() {
   await noneLinked(null, 'the status refused');
   server.bankStatusError = null;
 
-  // While the status loads, the box is already split: no jump from one column to two.
+  // While the status loads, the fetch section is already there: no jump when it is read.
   let release;
   server.bankStatusGate = new Promise((r) => { release = r; });
   server.bankStatus = { encryptionAvailable: true, hasKey: true, accounts: [
     { key: 'b1/a1', label: 'Example Bank Everyday ••1234', currency: 'GBP', linkedAccountId: 1 },
   ] };
   await mount();
-  g = sideBySide();
-  check('while the status loads, the two columns are already there', !!g && g.a.right <= g.b.left + 1 && Math.abs(g.a.width - g.b.width) < 4,
+  g = stacked();
+  check('while the status loads, the fetch is already above the statements', !!g && g.bank.bottom <= g.st.top + 1,
     box() && box().innerHTML.slice(0, 300));
   server.bankStatusGate = null;
   release();
@@ -1025,13 +1033,14 @@ async function runSuite() {
   await mount();
   check('a live and a stale link: the column is enabled', bankSide() && !bankSide().classList.contains('is-disabled') && fetchBtn() && !fetchBtn().disabled,
     bankSide() && bankSide().outerHTML.slice(0, 300));
-  check('with one tickbox, for the live link', fetchBox() && fetchBox().querySelectorAll('input[type="checkbox"]').length === 1
+  await press(fetchBox().querySelector('[data-bank-pick]'), 'the accounts dropdown');
+  check('with one tickbox, for the live link', document.querySelectorAll('.upload-bank-menu input[type="checkbox"]').length === 1
     && tickFor('Example Bank Everyday ••1234') && !tickFor('Other Bank Spare'), fetchBox() && fetchBox().textContent);
   check('linked, the button has no hint to point at', fetchBtn() && !fetchBtn().hasAttribute('aria-describedby'), fetchBtn() && fetchBtn().outerHTML);
   server.bankStatus = null;
 }
 
-// Run after the window is zoomed past the narrowest breakpoint: the columns stack.
+// Run after the window is zoomed past the narrowest breakpoint: still one column.
 window.__narrowTests = async () => {
   results.length = 0;
   try {
@@ -1041,12 +1050,11 @@ window.__narrowTests = async () => {
     await mount();
     const l = box() && box().querySelector('[data-upload-statements]');
     const r = box() && box().querySelector('[data-bank-side]');
-    check('narrow: both columns are there', !!l && !!r);
+    check('narrow: both sections are there', !!l && !!r);
     if (l && r) {
       const a = l.getBoundingClientRect(), b = r.getBoundingClientRect();
       check('narrow: the window is narrow', innerWidth < 1024, String(innerWidth));
-      check('narrow: the fetch stacks under the statements', b.top >= a.bottom - 1 && Math.abs(a.left - b.left) < 2, JSON.stringify({ a, b, vw: innerWidth }));
-      check('narrow: the divider runs across, not down', parseFloat(getComputedStyle(r).borderTopWidth) > 0 && parseFloat(getComputedStyle(r).borderLeftWidth) === 0, getComputedStyle(r).borderTopWidth + ' / ' + getComputedStyle(r).borderLeftWidth);
+      check('narrow: the fetch is still above the statements', b.bottom <= a.top + 1 && Math.abs(a.left - b.left) < 2, JSON.stringify({ a, b, vw: innerWidth }));
     }
   } catch (err) { check('the narrow suite runs to the end', false, err && err.stack ? err.stack : String(err)); }
   return results;

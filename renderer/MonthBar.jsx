@@ -17,15 +17,13 @@
    a warning wash: an empty vessel already reads as one that wants filling,
    and it leaves the page's loudest colour to the breach alone.
    ============================================================ */
-import { barGeometry, barRegions, cx, fmt, monthActual, monthAllocated, monthIncome, monthUnallocated } from './lib/index.js';
+import { Avatar, Icons } from './ui/index.js';
+import { barGeometry, barRegions, cx, fmt, monthActual, monthAllocated, monthIncome, monthLabel, monthUnallocated } from './lib/index.js';
 
-/* Hatch rather than a flat fill for both breaches, so colour is never the
-   only signal. Same reasoning as MiniBar. */
-const hatch = (c) => `repeating-linear-gradient(-45deg, var(${c}) 0 3px, color-mix(in srgb, var(${c}) 45%, var(--well)) 3px 6px)`;
 /* Flat paints are gradients too, so every entry in the table below arrives
    as a background-image and leaves .bar-region's own --well backing intact
    underneath. That is what lets the fills stack: --bar-plan is a 20% wash,
-   and a stack of translucent pills would show the breach hatch through the
+   and a stack of translucent pills would show the breach red through the
    plan. */
 const flat = (c) => `linear-gradient(var(${c}), var(${c}))`;
 
@@ -42,8 +40,8 @@ const flat = (c) => `linear-gradient(var(${c}), var(${c}))`;
 const PAINT = {
   spent: flat("--accent"),
   allocated: flat("--bar-plan"),
-  overspent: hatch("--breach"),
-  beyond: hatch("--breach"),
+  overspent: flat("--breach-fill"),
+  beyond: flat("--breach-fill"),
 };
 
 /* Paint order, longest pill first, so the shorter one lands on top: the
@@ -60,99 +58,183 @@ const PAINT = {
    a fill whose end pokes out from behind means the failure. */
 const STACK = ["beyond", "overspent", "allocated", "spent"];
 
-function MonthBar({ mo, currency }) {
+/* One of the three figures above the bar: a dot and its name, an aside at the
+   right, the amount, and a line saying what it means. */
+function Kpi({ dot, label, pill, action, aside, value, valueClass, whole, currency, tone, foot, side, children }) {
+  const main = (
+    <>
+      <div className="kpi-head">
+        <span className="kpi-label"><span className={cx("kpi-dot", dot)} />{label}{pill && <span className="kpi-pill num">{pill}</span>}</span>
+        {action}
+        {aside && <span className="kpi-aside num">{aside}</span>}
+      </div>
+      <div className={cx("kpi-value num", valueClass)}>
+        {whole
+          ? <><span className="kpi-full">{fmt(currency, value)}</span><span className="kpi-whole">{fmt(currency, value, { cents: false })}</span></>
+          : fmt(currency, value)}
+      </div>
+      <div className="kpi-sub"><span>{children}</span>{foot}</div>
+    </>
+  );
+  /* 'side' is a column of buttons down the card's right edge, beside the
+     figure rather than inside its header. */
+  return (
+    <div className={cx("kpi", tone && `is-${tone}`, side && "has-side")}>
+      {side ? <><div className="kpi-main">{main}</div><div className="kpi-side">{side}</div></> : main}
+    </div>
+  );
+}
+
+/* Income, allocation and spending, each against the one before it. 'left' is
+   the income with no job yet; below zero the plan has outgrown it. */
+function Kpis({ mo, members = [], currency, income, alloc, actual, left, over, overspent, onIncome, onSpend, onUpload }) {
+  const balanced = !over && left < 0.005;
+  const state = over ? "over" : balanced ? "balanced" : "open";
+  return (
+    <div className="kpi-grid">
+      <Kpi dot="is-income" label="Total Income" valueClass="is-income" value={income} currency={currency}
+        action={<button type="button" className="btn btn-sm kpi-add" onClick={onIncome} aria-label="Add income" title="Add income"><Icons.plus size={14} /><span className="kpi-btn-label">Add income</span></button>}>
+        {mo.incomes.length > 0 && (
+          <span className="kpi-sources">
+            {mo.incomes.map((inc) => {
+              const m = members.find((x) => x.id === inc.memberId) || members[0];
+              return (
+                <span key={inc.id} className="kpi-source" title={`${m ? m.name : "Income"}${inc.label ? ` · ${inc.label}` : ""} · ${fmt(currency, inc.amount)}`}>
+                  <Avatar member={m} size={22} />
+                </span>
+              );
+            })}
+          </span>
+        )}
+      </Kpi>
+      <Kpi dot="is-allocated" label="Allocated" value={alloc}
+        aside={income > 0 ? <span className={cx("kpi-chip num", state === "over" && "is-over")}>{Math.round((alloc / income) * 100)}% assigned</span> : null} currency={currency} tone={state === "open" ? null : state}>
+        {state === "over" && <span className="kpi-over num"><Icons.info size={13} />{fmt(currency, -left)} over income</span>}
+        {state === "balanced" && <span className="kpi-good"><Icons.info size={13} />Perfectly balanced ({fmt(currency, 0)} left to assign)</span>}
+        {state === "open" && <span className="kpi-open num"><Icons.info size={13} />{fmt(currency, left)} unallocated</span>}
+      </Kpi>
+      <Kpi dot="is-spent" whole label="Actual Spent" value={actual} currency={currency}
+        side={<>
+          <button type="button" className="btn btn-sm kpi-add" onClick={onSpend} aria-label="Add spend" title="Log spending in this month"><Icons.plus size={14} /><span className="kpi-btn-label">Add spend</span></button>
+          {onUpload && (
+            <button type="button" className="btn btn-sm kpi-add" onClick={onUpload} aria-label="Import" title="Import a bank statement into this month">
+              <Icons.upload size={14} /><span className="kpi-btn-label">Import</span>
+            </button>
+          )}
+          <span className={cx("kpi-chip kpi-side-note num", overspent && "is-over")}>{alloc > 0 ? Math.round((actual / alloc) * 100) : 0}% of plan</span>
+        </>}>
+        {overspent && <span className="kpi-over num"><Icons.info size={13} />{fmt(currency, actual - alloc)} over plan</span>}
+      </Kpi>
+    </div>
+  );
+}
+
+function MonthBar({ mo, members, currency, onIncome, onSpend, onUpload }) {
   const income = monthIncome(mo), alloc = monthAllocated(mo), actual = monthActual(mo);
   const unalloc = monthUnallocated(mo);
   const g = barGeometry(income, alloc, actual);
 
+  const kpis = (
+    <Kpis mo={mo} members={members} currency={currency} income={income} alloc={alloc} actual={actual} left={unalloc}
+      over={!g.empty && g.overAllocated} overspent={!g.empty && g.overspent} onIncome={onIncome} onSpend={onSpend} onUpload={onUpload} />
+  );
+
   if (g.empty) {
     return (
-      <div className="bar-block">
-        <div className="bar-track" />
-        <div className="bar-note">
-          Add this month's income to start allocating.
+      <section className="bar-block kpi-section" aria-label="Month summary">
+        {kpis}
+        <div>
+          <div className="bar-track" />
+          <div className="bar-note">
+            Add this month's income to start allocating.
+          </div>
         </div>
-      </div>
+      </section>
     );
   }
 
   const regions = barRegions(g);
   /* g.overAllocated is a plan fact (the allocation exceeds income): it drives
-     the label and the figure's colour. The 'beyond' region is a rendering
+     the allocated figure's tile and its line. The 'beyond' region is a rendering
      fact (something extends past the income mark, from allocation or
      spending or both): it drives the mark. A month can still have money to
      allocate while having overspent past its income, so these two must never
      be conflated: that month shows the mark and still says "left to
      allocate". */
   const hasBeyond = regions.some((r) => r.key === "beyond");
-  /* All four money figures turn together, so the class is built once. */
-  const figureClass = cx("num bar-figure", g.overAllocated && "is-over");
+  /* Where the red begins: at the end of the plan when spending passes it,
+     otherwise at the income mark. The fills that reach it end squarely there,
+     with a gap before the red. Red from the very start needs neither. */
+  const breach = regions.find((r) => r.key === "overspent") || regions.find((r) => r.key === "beyond");
+  const cutAt = breach && breach.from > g.epsX ? breach.from : null;
+  const isCut = (r) => cutAt != null && (r.key === "spent" || r.key === "allocated") && r.to >= cutAt - g.epsX;
   /* Concentric pills, all anchored at the track's left edge; see STACK. A
      key with no PAINT entry (that is 'gap') drops out here. */
   const byKey = new Map(regions.map((r) => [r.key, r]));
   const rendered = STACK.filter((key) => PAINT[key] && byKey.has(key));
 
-  /* The figures beside the bar say everything the bar says, so announcing
+  /* The figures above the bar say everything the bar says, so announcing
      the bar as well would just duplicate. MiniBar is role="img" because it
      stands alone; this one does not. */
   return (
-    <div className="bar-block">
-      <div className="bar-head">
-        <span>
-          <span className="bar-dot bar-dot-spent" /><span className={figureClass}>{fmt(currency, actual)}</span> spent</span>
-        <span>income:<span className={cx(figureClass, "bar-figure-income")}>{fmt(currency, income)}</span></span>
-      </div>
-
-      {/* Width is animated rather than transform: scaleX(), which would be the
-          cheaper transition: scaleX stretches each pill's semicircular caps
-          into ellipses, and those caps are what carry the nesting. The track is
-          contain: layout paint so the animation stays cheap anyway. */}
-      <div className="bar-wrap" aria-hidden="true">
-        <div className="bar-track">
-          {/* Both of these are inline because neither is knowable to CSS. The
-              width is the pill's extent from zero, a percentage only
-              barGeometry knows. The paint is the region's entry in PAINT,
-              looked up by a key not known until the regions are computed, and
-              it must stay a background-IMAGE rather than a class because
-              .bar-region carries the track colour as its background-COLOUR and
-              that backing is what lets the pills stack.
-              tests/bar-electron.cjs reads both back off the DOM to prove the
-              stack order. */}
-          {rendered.map((key) => (
-            <div key={key} className="bar-region"
-              style={{
-                width: `${byKey.get(key).to * 100}%`,
-                backgroundImage: PAINT[key],
-              }} />
-          ))}
-          {/* The rule: crosses the track at 1px, carries precision (exactly
-              where income falls against the fills), clipped by the track
-              like the fills are. Low contrast against some fills is
-              deliberate here; see .bar-mark-tick below for the part that
-              has to be seen. */}
-          {hasBeyond && <div className="bar-mark-rule" style={{ left: `${g.incomeX * 100}%` }} />}
-        </div>
-        {/* The tick: a sibling of the track, so its overhang is not clipped
-            by .bar-track's overflow: hidden. It sits on --board, where
-            --rule-strong actually has contrast, and is what makes the mark
-            legible; see the 'mark on board' check in tests/tokens-electron.cjs. */}
-        {hasBeyond && <div className="bar-mark-tick" style={{ left: `${g.incomeX * 100}%` }} />}
-      </div>
-
-      <div className="bar-legend">
-        <span className="bar-legend-item">
-          <span className="bar-dot bar-dot-allocated" /><span className={figureClass}>{fmt(currency, alloc)}</span> allocated
-        </span>
-        <span>
-          <span className={cx("bar-dot bar-dot-left", g.overAllocated && "is-over")} /><span className={figureClass}>
-            {fmt(currency, Math.abs(unalloc))}
-          </span>{" "}
-          <span className="bar-remainder-label">
-            {g.overAllocated ? "over-allocated" : "remaining"}
+    <section className="bar-block kpi-section" aria-label="Month summary">
+      {kpis}
+      <div>
+        <div className="bar-head">
+          <span>Budget pacing</span>
+          <span className="bar-keys">
+            <span><span className="bar-dot bar-dot-spent" />Spent</span>
+            <span><span className="bar-dot bar-dot-allocated" />Allocated</span>
+            {(g.overspent || hasBeyond) && <span><span className="bar-dot bar-dot-over" />Over</span>}
           </span>
-        </span>
+        </div>
+
+        {/* Width is animated rather than transform: scaleX(), which would be the
+            cheaper transition: scaleX stretches each pill's semicircular caps
+            into ellipses, and those caps are what carry the nesting. The track is
+            contain: layout paint so the animation stays cheap anyway. */}
+        <div className="bar-wrap" aria-hidden="true">
+          <div className="bar-track">
+            <div className="bar-inner">
+              {/* Both of these are inline because neither is knowable to CSS. The
+                  width is the pill's extent from zero, a percentage only
+                  barGeometry knows. The paint is the region's entry in PAINT,
+                  looked up by a key not known until the regions are computed, and
+                  it must stay a background-IMAGE rather than a class because
+                  .bar-region carries the track colour as its background-COLOUR and
+                  that backing is what lets the pills stack.
+                  tests/bar-electron.cjs reads both back off the DOM to prove the
+                  stack order. */}
+              {rendered.map((key) => (
+                <div key={key} className={cx("bar-region", isCut(byKey.get(key)) && "is-cut")}
+                  style={{
+                    width: `${byKey.get(key).to * 100}%`,
+                    backgroundImage: PAINT[key],
+                  }} />
+              ))}
+              {/* The rule: crosses the track at 1px, carries precision (exactly
+                  where income falls against the fills), clipped by the track
+                  like the fills are. Low contrast against some fills is
+                  deliberate here; see .bar-mark-tick below for the part that
+                  has to be seen. */}
+              {cutAt != null && <div className="bar-cut" style={{ left: `${cutAt * 100}%` }} />}
+              {/* Not drawn where the gap already marks the spot. */}
+              {hasBeyond && (cutAt == null || Math.abs(cutAt - g.incomeX) > g.epsX)
+                && <div className="bar-mark-rule" style={{ left: `${g.incomeX * 100}%` }} />}
+            </div>
+          </div>
+          {/* The tick: a sibling of the track, so its overhang is not clipped
+              by .bar-track's overflow: hidden. It sits on --board, where
+              --rule-strong actually has contrast, and is what makes the mark
+              legible; see the 'mark on board' check in tests/tokens-electron.cjs. */}
+          {hasBeyond && (
+            <div className="bar-tick-lane">
+              <div className="bar-mark-tick" style={{ left: `${g.incomeX * 100}%` }} />
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+    </section>
   );
 }
 

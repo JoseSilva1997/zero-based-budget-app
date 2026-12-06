@@ -90,7 +90,7 @@ function ChoiceDialog({ title, children, primary, secondary, onClose, width = 46
    `closeLabel`. The sheet sits inside the veil so the veil can centre it; the
    target check is what keeps a click that lands on the sheet itself from
    reaching the veil's own handler and closing it. */
-function Sheet({ label, head, closeLabel, onClose, className, children }) {
+function Sheet({ label, head, foot, closeLabel, onClose, className, children }) {
   const boxRef = useRef(null);
   useFocusTrap(boxRef, onClose);
   return (
@@ -101,6 +101,7 @@ function Sheet({ label, head, closeLabel, onClose, className, children }) {
           <button className="icon-btn sheet-close" onClick={onClose} aria-label={closeLabel} title="Close"><Icons.x size={18} /></button>
         </div>
         <div className="sheet-body">{children}</div>
+        {foot && <div className="sheet-foot">{foot}</div>}
       </aside>
     </div>
   );

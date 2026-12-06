@@ -11,6 +11,10 @@
    figure the sheet is opened for, so its mark is a plain tile-rung square on
    Inkwell and the accent stays put away. `auto` on the right margin puts the
    close button at the far edge. */
+.upload-sheet .sheet-head { border-bottom: 0; }
+/* A drawer down the right edge like Add spend (quickentry.css), wider because
+   the review is a table. */
+.sheet.quick-sheet.upload-sheet { width: min(940px, 100vw); }
 .upload-head-id { display: flex; align-items: center; gap: 11px; margin-right: auto; }
 .upload-head-mark {
   width: 34px; height: 34px; border-radius: 9px; flex: none;
@@ -21,18 +25,23 @@
 .upload-head-sub { font-size: var(--text-12); color: var(--muted); }
 
 /* ---- the upload step: one box for every statement ------------------------
-   One card, the width of the sheet: the files in the upload and the ones
-   held for it as quiet lines across the whole card, since a fetched file and
-   a dropped one land in the same list, then the two ways in under them, side
-   by side: statements on the left, Fetch from bank on the right, split down
-   the middle by a Ruled Line hairline. Which account a file is for is asked
-   at Review, not here, so the box names no account of its own. */
-.upload-box { padding: var(--space-6); display: flex; flex-direction: column; gap: var(--space-5); }
-.upload-sources { display: grid; grid-template-columns: minmax(0, 1fr); }
-.upload-sources.is-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+   No card of its own, straight on the board: the files in the upload and the
+   ones held for it as quiet lines across the whole width, since a fetched file
+   and a dropped one land in the same list, then the two ways in under them,
+   one above the other: Fetch from bank, an "or", then statements. Which
+   account a file is for is asked at Review, not here, so the box names no
+   account of its own. */
+.upload-box { display: flex; flex-direction: column; gap: var(--space-5); }
+.upload-sources { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: var(--space-5); }
 .upload-source { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-.upload-sources.is-split > .upload-source:first-child { padding-right: var(--space-6); }
-.upload-bank-side { padding-left: var(--space-6); border-left: 1px solid var(--rule); }
+.upload-or {
+  place-self: center; display: flex; align-items: center; gap: var(--space-4);
+  margin: var(--space-7) 0 var(--space-4); font-size: var(--text-18); font-weight: 400; color: var(--muted);
+}
+/* A short stroke each side of the word: --- or --- . "or" has no ascenders,
+   so its letters sit below the middle of the line box; the strokes drop by
+   .1em to meet the middle of the letters. */
+.upload-or::before, .upload-or::after { content: ""; position: relative; top: .1em; width: 80px; border-top: 1px solid var(--rule); }
 .upload-source-title { margin: 0; }
 
 /* The drop target. Dashed, because it is a place to put something rather
@@ -62,6 +71,8 @@
   padding: var(--space-1) 0; font-size: var(--text-13); color: var(--ink-2);
 }
 .upload-file + .upload-file { border-top: 1px solid var(--rule-faint); }
+/* What was fetched from the bank, under the footer. */
+.upload-files.upload-files-bank { margin-top: var(--space-5); }
 .upload-file-glyph { color: var(--faint); flex: none; }
 .upload-file-name { flex: 1; }
 .upload-file-account { font-size: var(--text-12); color: var(--muted); flex: none; max-width: 30%; }
@@ -112,7 +123,7 @@
    reader's hand, the way a dialog's actions sit. */
 .upload-foot {
   display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap;
-  margin-top: var(--space-7); padding-top: var(--space-6); border-top: 1px solid var(--rule);
+  margin-top: var(--space-7); padding-top: var(--space-6);
 }
 .upload-foot-note { margin-right: auto; font-size: var(--text-13); color: var(--muted); }
 /* There is no app-wide disabled button (see .merge-foot in settings.css);
@@ -133,9 +144,14 @@
    candidate rows under "Same as existing" use the same tracks, so their
    date, name and amount sit under the row's own. */
 .upload-list { display: flex; flex-direction: column; }
+/* The review's tracks, once, for the rows and the candidates under them. The
+   chips and the buttons are the only fixed-ish ones; the name and the category
+   take what is left, so a narrower drawer squeezes the labels (which wrap)
+   before it squeezes the names. */
+.upload-sheet { --upload-cols: 22px 52px minmax(0, 1.5fr) minmax(0, 1fr) 80px minmax(120px, 190px) 64px; }
 .upload-row {
   display: grid; align-items: center; gap: var(--space-4);
-  grid-template-columns: 22px 52px minmax(0, 1.4fr) minmax(0, 1fr) 92px 282px 104px;
+  grid-template-columns: var(--upload-cols);
   min-height: 40px; padding: 3px var(--space-6);
 }
 .upload-row + .upload-row { border-top: 1px solid var(--rule-faint); }
@@ -290,7 +306,7 @@
 .upload-candidates-head { color: var(--faint); margin: 0 var(--space-6) var(--space-2) calc(var(--space-6) + 22px + var(--space-4)); }
 .upload-candidate {
   display: grid; align-items: center; gap: var(--space-4);
-  grid-template-columns: 22px 52px minmax(0, 1.4fr) minmax(0, 1fr) 92px 282px 104px;
+  grid-template-columns: var(--upload-cols);
   padding: var(--space-1) var(--space-6); font-size: var(--text-13);
 }
 .upload-candidate > :first-child { grid-column: 2; }
@@ -360,12 +376,24 @@
 .upload-previous-files { color: var(--ink-2); }
 .upload-previous-count { color: var(--muted); font-size: var(--text-12); white-space: nowrap; }
 
-/* Fetch from the bank, the box's right column (renderer/Upload.jsx
-   BankFetch): the start date, a tick per linked bank account under it, and
-   the button at the foot, level with the drop zone's bottom edge. The ticks
-   are the review's redrawn ones, since they say the same kind of thing. */
-.upload-bank { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-4); flex: 1; }
-.upload-bank-when { display: flex; align-items: center; gap: var(--space-3); }
+/* Fetch from the bank, the box's upper section (renderer/Upload.jsx
+   BankFetch): a dropdown of the linked bank accounts, the start and end dates
+   and the button, in one row. The ticks are the review's redrawn ones, since they
+   say the same kind of thing. */
+.upload-bank { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--space-4); flex: 1; }
+/* One row under the title, spread across it: which accounts, from when, and
+   the button that fetches them. */
+.upload-bank-row {
+  align-self: stretch; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: nowrap;
+  padding: var(--space-5); border: 1px solid var(--rule); border-radius: var(--radius-sm); background: var(--raised);
+}
+.upload-bank-pick { flex: 1 1 120px; min-width: 100px; max-width: 200px; justify-content: space-between; }
+.upload-bank-pick > span { min-width: 0; }
+.upload-bank-pick:disabled { opacity: .4; pointer-events: none; }
+.upload-bank-when { display: flex; flex: none; align-items: center; gap: var(--space-3); }
+/* One width whatever the label says ("Fetch from bank", "Fetching…"), so the
+   row never reflows when it changes. */
+.upload-bank-go { flex: none; width: 164px; justify-content: center; white-space: nowrap; }
 .upload-bank-word { font-size: var(--text-13); color: var(--muted); white-space: nowrap; }
 /* The app is dark-only; the native picker's icon follows the scheme. */
 .upload-bank-date { width: auto; font-size: var(--text-13); color-scheme: dark; }
@@ -373,9 +401,11 @@
    a quiet line saying which dates it takes. */
 .upload-bank-date.is-invalid, .upload-bank-date.is-invalid:focus { border-color: var(--breach); box-shadow: none; }
 .upload-bank-range { font-size: var(--text-12); color: var(--muted); }
-.upload-bank-accounts { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; max-width: 100%; }
-.upload-bank-account { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-13); color: var(--ink-2); cursor: pointer; }
-.upload-bank-go { margin-top: auto; }
+/* The accounts, ticked in a menu under the dropdown button, above the sheet
+   it opens from and as wide as the button. */
+.move-menu.upload-bank-menu { z-index: 75; width: 200px; }
+.upload-bank-account { display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: 7px 9px; border-radius: 7px; font-size: var(--text-13); color: var(--ink); cursor: pointer; }
+.upload-bank-account:hover { background: var(--well); }
 .upload-bank-go:disabled { opacity: .4; pointer-events: none; }
 /* No bank account linked: the column stays, so the way in is still seen,
    with its controls at the disabled button's .4 and the title stepped down

@@ -452,6 +452,30 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 13,
+    name: "add budget_months' counting period",
+    // NULL means the default (see monthPeriod in repositories/months.ts), so
+    // only a date the user picked is ever stored.
+    up: (db) => {
+      for (const column of ['period_from', 'period_to']) {
+        if (!hasColumn(db, 'budget_months', column)) {
+          db.exec(`ALTER TABLE budget_months ADD COLUMN ${column} TEXT;`);
+        }
+      }
+    },
+  },
+  {
+    version: 14,
+    name: "add budget_groups' icon and its colour",
+    up: (db) => {
+      for (const column of ['icon', 'icon_color']) {
+        if (!hasColumn(db, 'budget_groups', column)) {
+          db.exec(`ALTER TABLE budget_groups ADD COLUMN ${column} TEXT;`);
+        }
+      }
+    },
+  },
 ];
 
 /** Trimmed, inner whitespace collapsed, case-folded: the form names are

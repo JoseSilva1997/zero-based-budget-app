@@ -101,11 +101,13 @@ const api = {
   groupAdd: (monthId: number, name?: string) => invoke<GroupRead>('group:add', { monthId, name }),
   groupUpdate: (
     id: number,
-    patch: { name?: string; collapsed?: boolean; isSavings?: boolean; kind?: GroupKind }
+    patch: { name?: string; collapsed?: boolean; isSavings?: boolean; kind?: GroupKind; icon?: string | null; iconColor?: string | null }
   ) => invoke<Ok>('group:update', { id, patch }),
   groupDelete: (id: number, monthId: number) => invoke<Ok>('group:delete', { id, monthId }),
   groupReorder: (monthId: number, id: number, targetId: number, after: boolean) =>
     invoke<Ok>('group:reorder', { monthId, id, targetId, after }),
+  groupSwap: (monthId: number, id: number, targetId: number) =>
+    invoke<Ok>('group:swap', { monthId, id, targetId }),
 
   /* ---------- items ---------- */
   itemAdd: (
@@ -176,8 +178,8 @@ const api = {
   bankSyncRename: (key: string, name: string) =>
     invoke<BankSyncStatus>('bank-sync:rename', { key, name }),
   bankSyncForget: () => invoke<BankSyncStatus>('bank-sync:forget'),
-  bankSyncFetch: (monthId: number, accountId: number, from?: string | null) =>
-    invoke<ImportAddedFile>('bank-sync:fetch', { monthId, accountId, from: from ?? null }),
+  bankSyncFetch: (monthId: number, accountId: number, from?: string | null, to?: string | null, keys?: string[] | null) =>
+    invoke<ImportAddedFile>('bank-sync:fetch', { monthId, accountId, from: from ?? null, to: to ?? null, keys: keys ?? null }),
 
   /* ---------- banks ---------- */
   banks: () => invoke<Bank[]>('bank:list'),
@@ -202,6 +204,8 @@ const api = {
     invoke<{ id: number; month: string }>('month:create', opts),
   monthDelete: (id: number) => invoke<MonthDeleteResult>('month:delete', { id }),
   monthSetActive: (month: string) => invoke<Ok>('month:setActive', { month }),
+  monthSetPeriod: (id: number, patch: { from?: string | null; to?: string | null }) =>
+    invoke<Ok>('month:setPeriod', { id, ...patch }),
 
   /* ---------- members ---------- */
   memberAdd: (fields: { name?: string; color?: string }) =>

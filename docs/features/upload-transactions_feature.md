@@ -137,3 +137,4 @@ stateDiagram-v2
 | 2026-11-29 | staging | One drop zone for every statement instead of one per account; each file's account is chosen in one dialog at Review, pre-selected where the file makes it clear, with bank setup on the file's line. New channel `import:guessAccount`. |
 | 2026-11-29 | staging | The drop zone is three times taller (201px), an easier target for a dragged file. |
 | 2026-12-01 | staging | The box puts Statements and Fetch from bank side by side, split down the middle, stacked under 1024px; the file list runs across both. |
+| 2026-12-06 | The upload sheet is a panel down the right edge, like Add spend, up to 940px wide (it was a centred sheet). The review table's tracks are defined once (`--upload-cols`): the labels column shrinks and wraps its chips before the names shrink. Fetch from bank's dates start on the month's From and To in Month Budget. |

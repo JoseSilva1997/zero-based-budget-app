@@ -34,7 +34,7 @@ const REFUSED = Object.freeze({ ok: false, value: undefined });
 
 function treeToBlobMonth(tree) {
   // The SQL tree already uses the UI field names; key the month by its string.
-  return { id: tree.month, incomes: tree.incomes, groups: tree.groups };
+  return { id: tree.month, period: tree.period, incomes: tree.incomes, groups: tree.groups };
 }
 
 function settingsFromBootstrap(bs) {
@@ -301,6 +301,10 @@ export function StoreProvider({ children }) {
             return;
           }
 
+          case "setPeriod":
+            await api.monthSetPeriod(idForKey(mk), A.patch);
+            return refreshMonth(mk);
+
           case "addIncome": {
             const row = await api.incomeAdd(idForKey(mk), Number(A.memberId));
             await refreshMonth(mk);
@@ -335,6 +339,9 @@ export function StoreProvider({ children }) {
             await api.groupUpdate(Number(A.groupId), { collapsed: !(g && g.collapsed) });
             return refreshMonth(mk);
           }
+          case "setGroupIcon":
+            await api.groupUpdate(Number(A.groupId), A.patch);
+            return refreshMonth(mk);
           case "setSavings":
             await api.groupUpdate(Number(A.groupId), { isSavings: !!A.value });
             return refreshMonth(mk);
@@ -394,6 +401,9 @@ export function StoreProvider({ children }) {
 
           case "reorderGroup":
             await api.groupReorder(idForKey(mk), Number(A.groupId), Number(A.targetId), !!A.after);
+            return refreshMonth(mk);
+          case "swapGroups":
+            await api.groupSwap(idForKey(mk), Number(A.groupId), Number(A.targetId));
             return refreshMonth(mk);
           case "reorderItem":
             await api.itemReorder(Number(A.groupId), Number(A.itemId), Number(A.targetId));
@@ -576,7 +586,7 @@ export function StoreProvider({ children }) {
        month's 1st when none), fetched into the upload like a statement. */
     canFetchFromBank: () => can('bankSyncStatus'),
     bankStatus: async () => (can('bankSyncStatus') ? api.bankSyncStatus() : null),
-    fetchFromBank: (key, accountId, from) => api.bankSyncFetch(idForKey(key), Number(accountId), from || null),
+    fetchFromBank: (key, accountId, from, to, bankKeys) => api.bankSyncFetch(idForKey(key), Number(accountId), from || null, to || null, bankKeys || null),
     /* An account's bank, chosen or named on its file's line in the "which
        account" dialog. A new bank is created first, so the account can
        point at it. */

@@ -51,7 +51,7 @@
 .btn[aria-busy="true"] > .btn-label { visibility: hidden; }
 .btn[aria-busy="true"] > .spinner { position: absolute; inset: 0; margin: auto; }
 .icon-btn {
-  width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+  width: 30px; height: 30px; padding: 0; border-radius: 8px; display: grid; place-items: center;
   border: 1px solid transparent; background: transparent; color: var(--muted);
   transition: background-color .14s, color .14s, border-color .14s;
 }
@@ -214,6 +214,11 @@ select.btn optgroup, select.tinput optgroup, select.sel optgroup {
   border-radius: 8px; padding: 5px 8px; font-size: var(--text-14); width: 100%; font-weight: 500;
   transition: background-color .12s, border-color .12s, box-shadow .12s;
 }
+.autosize { display: inline-grid; min-width: 0; max-width: 100%; }
+/* The ghost sets the cell's width from the text; the field fills it without
+   adding a width of its own, so the cell can also shrink below the text. */
+.autosize > .autosize-ghost { grid-area: 1 / 1; visibility: hidden; white-space: pre; overflow: hidden; width: auto; height: 0; }
+.autosize > input { grid-area: 1 / 1; width: 0; min-width: 100%; }
 .tinput:hover { background: var(--well); border-color: var(--rule); }
 .tinput:focus { outline: none; background: var(--raised); border-color: var(--accent); box-shadow: var(--ring); }
 
@@ -262,12 +267,7 @@ select.btn optgroup, select.tinput optgroup, select.sel optgroup {
   height: 100%; width: 100%; transform-origin: left;
   background: var(--accent); transition: transform .3s ease;
 }
-/* The hatch is why this is a class and not just a colour swap: it means colour
-   is never the only signal that a bar is over. See the comment in MiniBar for
-   the whole of that argument. */
-.mini-bar-fill.is-over {
-  background: repeating-linear-gradient(-45deg, var(--breach) 0 2px, color-mix(in srgb, var(--breach) 45%, var(--well)) 2px 4px);
-}
+.mini-bar-fill.is-over { background: var(--breach-fill); }
 
 /* A dialog's button row: right-aligned, because the confirming action belongs
    under the reader's thumb at the end of the sentence they just read. */

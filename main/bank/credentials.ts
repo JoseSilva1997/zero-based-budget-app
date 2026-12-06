@@ -30,8 +30,10 @@ export interface Saved {
   apiKey: string | null;
   /** The accounts the key could see when last asked. */
   accounts: BsAccount[];
-  /** House Budget account id -> BankSync account key ("bankId/accountId"). */
-  links: Record<string, string>;
+  /** House Budget account id -> the BankSync account keys ("bankId/accountId")
+   *  that fetch into it. A bank can split money into pots, each its own
+   *  BankSync account, so one account can take several. */
+  links: Record<string, string[]>;
   /** BankSync account key -> the name the user gave it, shown instead of
    *  BankSync's own label. Optional: files saved before renaming existed
    *  have none. */
@@ -44,6 +46,18 @@ export function secretsFile(userData: string): string {
   return path.join(userData, 'bank-connection.bin');
 }
 
+/** The links as saved. Files from before pots hold one key per account (a
+ *  string); it becomes a list of one. */
+function readLinks(raw: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [acct, v] of Object.entries(raw as Record<string, unknown>)) {
+    const keys = (Array.isArray(v) ? v : [v]).filter((k): k is string => typeof k === 'string' && k !== '');
+    if (keys.length) out[acct] = keys;
+  }
+  return out;
+}
+
 export function readSaved(s: Secrets): Saved {
   if (!fs.existsSync(s.file)) return empty();
   if (!s.crypto.isAvailable()) {
@@ -51,7 +65,7 @@ export function readSaved(s: Secrets): Saved {
   }
   try {
     const parsed = JSON.parse(s.crypto.decrypt(fs.readFileSync(s.file))) as Partial<Saved>;
-    return { apiKey: parsed.apiKey ?? null, accounts: parsed.accounts ?? [], links: parsed.links ?? {}, names: parsed.names ?? {} };
+    return { apiKey: parsed.apiKey ?? null, accounts: parsed.accounts ?? [], links: readLinks(parsed.links), names: parsed.names ?? {} };
   } catch {
     throw new Error('The saved bank connection could not be read. Remove it in Settings and add the key again.');
   }

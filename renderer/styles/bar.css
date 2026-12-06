@@ -12,31 +12,57 @@
    how to get one. */
 .bar-note { margin-top: var(--space-4); font-size: var(--text-13); color: var(--muted); }
 
-/* The figures above the track. The row mixes sizes, so the two sides are
-   aligned on their baselines rather than their boxes: the baseline is what the
-   eye reads them along.
+/* ---- the month summary --------------------------------------------------
+   Three figures, and under them the bar they are about, straight on the
+   board. */
+.kpi-section { display: flex; flex-direction: column; gap: var(--space-7); }
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-6); }
+.kpi {
+  padding: var(--space-6); border-radius: 12px; min-width: 0;
+  background: #0f0e16; border: 1px solid #1f1b2e;
+}
+.kpi { display: flex; flex-direction: column; min-height: 156px; container-type: inline-size; }
+.kpi-label, .kpi-add { white-space: nowrap; }
+.kpi.is-over { background: rgba(244, 63, 94, 0.06); border-color: rgba(244, 63, 94, 0.25); }
+.kpi.is-balanced { background: rgba(52, 211, 153, 0.06); border-color: rgba(52, 211, 153, 0.25); }
+.kpi-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); min-height: 30px; }
+.kpi-label { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-12); font-weight: 500; color: var(--ink-2); }
+.kpi-dot { width: 8px; height: 8px; border-radius: var(--radius-pill); flex: none; }
+.kpi-dot.is-income { background: #34d399; }
+.kpi-dot.is-spent { background: var(--accent); }
+/* Allocated is always the bar's plan colour, so the dot matches its fill and key. */
+.kpi-dot.is-allocated { background: var(--bar-plan); }
+.kpi-value.is-income { color: #34d399; }
+/* The percentage beside a figure: plain text, red when it is a breach. */
+.kpi-chip { font-size: var(--text-11); color: var(--muted); white-space: nowrap; }
+.kpi-chip.is-over { color: var(--breach-ink); }
+.kpi-sub svg { flex: none; }
+.kpi-over, .kpi-good, .kpi-open { display: inline-flex; align-items: center; gap: var(--space-2); }
+.kpi-aside { font-size: var(--text-11); color: var(--muted); }
+.kpi-value { margin-top: var(--space-2); font-size: clamp(26px, 2.6vw, 38px); line-height: 1.1; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.kpi-sub { margin-top: auto; padding-top: var(--space-1); /* the card's bottom edge, so it lines up across cards */ display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); font-size: var(--text-12); color: var(--muted); }
+.kpi.has-side { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-5); }
+.kpi-main { min-width: 0; align-self: stretch; display: flex; flex-direction: column; }
+.kpi-side { display: flex; flex-direction: column; gap: var(--space-3); align-self: stretch; }
+.kpi-side .btn { justify-content: flex-start; margin-left: 0; }
+/* The icon stays at the left; the label centres in the space that is left. */
+.kpi-btn-label { flex: 1; text-align: center; }
+.kpi-side-note { align-self: flex-end; margin-top: auto; }
+.kpi-sources { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.kpi-source { display: inline-flex; }
+.kpi-add { height: 30px; margin-left: auto; background: #181b26; border-color: #2a2d3d; border-radius: var(--radius-2xs); }
+.kpi-sub strong { font-weight: 600; color: var(--ink); }
+.kpi-over { font-weight: 500; color: var(--breach-ink); }
+.kpi-good { font-weight: 500; color: #34d399; }
+.kpi-open { font-weight: 500; color: #fcd34d; }
 
-   The row carries the 12px and the --muted for both of its sides, so neither
-   span has to restate them; only the figures step out of it. */
+/* The line above the track: its name, and what its paints stand for. */
 .bar-head {
-  display: flex; justify-content: space-between; align-items: baseline;
-  margin-bottom: var(--space-6);
+  display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-6);
+  margin-bottom: var(--space-4);
   font-size: var(--text-12); color: var(--muted);
 }
-
-/* The four money figures: spent and income above the track, allocated and
-   left-to-allocate below it. One class, because all four are the same object
-   and all four turn the same colour together. */
-.bar-figure { font-size: var(--text-16); font-weight: 700; color: var(--ink); }
-/* .is-over is g.overAllocated, the plan fact: the allocation exceeds income.
-   It is NOT the same thing as a 'beyond' region being on the track, which is a
-   rendering fact and drives the income mark instead; see the comment beside
-   hasBeyond in MonthBar.jsx for why the two must never be conflated. */
-.bar-figure.is-over { color: var(--breach-ink); }
-/* The income figure is the one the others are measured against, so it is set a
-   notch larger than them. The answer to a new size is a new rung, never
-   rounding it into a neighbouring one; see the never-snap rule in tokens.css. */
-.bar-figure-income { margin-left: var(--space-3); font-size: var(--text-18); }
+.bar-keys { display: flex; gap: var(--space-6); }
 
 /* The bullets beside the figures echo the bar's own paint: a solid dot for
    spent (PAINT.spent), a plain washed dot for allocated (PAINT.allocated),
@@ -57,10 +83,7 @@
 }
 .bar-dot-spent { background: linear-gradient(var(--accent), var(--accent)); }
 .bar-dot-allocated { background: linear-gradient(var(--bar-plan), var(--bar-plan)); }
-.bar-dot-left { background: transparent; box-shadow: inset 0 0 0 1px var(--rule-strong); }
-/* Over-allocated, so there is no money left to leave hollow: the ring fills
-   in and the dot joins the breach. */
-.bar-dot-left.is-over { background: var(--breach); box-shadow: none; }
+.bar-dot-over { background: var(--breach-fill); }
 
 .bar-wrap { position: relative; }
 .bar-track {
@@ -104,14 +127,22 @@
   box-shadow: inset 0 0 0 1px var(--rule);
   pointer-events: none;
 }
+/* A little room between the fills and the edge of the vessel: they live in a
+   box inset from it. The tick, outside the track, is measured across the same
+   width, so it stays over the rule. */
+.bar-inner { position: absolute; inset: 4px; border-radius: 13px; overflow: hidden; }
+.bar-tick-lane { position: absolute; top: 0; bottom: 0; left: 4px; right: 4px; pointer-events: none; }
+/* Where spending or the plan turns into a breach: the fill before it ends
+   flat, and a thin gap parts it from the red. */
+.bar-region.is-cut { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.bar-cut { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; z-index: 1; background: var(--well); }
 /* The fills are fills: no border, no ring, nothing that touches the outline
    above. They stack from the track's left edge rather than tiling across it
    (see MonthBar.jsx), which means each one has to be opaque or the fill
    behind it shows through - and --bar-plan is translucent. So the track
    colour sits under every fill as its background-colour and each region's
    own paint arrives as a background-image on top: the stack composites
-   correctly without every entry in the paint table having to be opaque, and
-   the hatches' --well band is literally the colour beneath them.
+   correctly without every entry in the paint table having to be opaque.
 
    The transition is on width and not on transform: it is a constant, so it
    lives here rather than beside the percentage the JSX computes, but WHY it
@@ -149,20 +180,15 @@
 .bar-mark-tick::before { top: 0; }
 .bar-mark-tick::after { bottom: 0; }
 
-/* The read-out under the track: what the bar draws, said in words and figures
-   for the people the bar itself is hidden from (.bar-wrap is aria-hidden).
+/* The whole-number form of a figure, for a card too narrow to show the cents. */
+.kpi-whole { display: none; }
 
-   No font-size here, unlike .bar-head above, and that is deliberate rather
-   than an omission. The left-to-allocate side is a figure, a literal space and
-   then a word, and that space is set in the container's own font: giving this
-   row a size would resize a space that is currently the page's. The one side
-   that does need the small size takes .bar-legend-item for it. */
-.bar-legend {
-  display: flex; justify-content: flex-start; align-items: baseline;
-  gap: 20px; margin-top: var(--space-6);
+/* A narrow card: the buttons keep their icons and lose their words, so the
+   title, the figure and the buttons all still fit side by side. */
+@container (max-width: 320px) {
+  .kpi-btn-label { display: none; }
+  .kpi-full { display: none; }
+  .kpi-whole { display: inline; }
+  .kpi .kpi-add, .kpi .kpi-side .btn { width: 30px; padding: 0; justify-content: center; margin-left: auto; }
+  .kpi-side { align-items: flex-end; }
 }
-.bar-legend-item { font-size: var(--text-12); color: var(--muted); }
-/* The word after the left-to-allocate figure: "remaining", or "over-allocated"
-   when the plan has outgrown the income. Plain weight and --muted, so the
-   figure in front of it is the thing being read. */
-.bar-remainder-label { font-size: var(--text-12); font-weight: 400; color: var(--muted); }

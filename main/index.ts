@@ -27,11 +27,11 @@ let didCloseTasks = false;
    Dev-only renderer hot reload.
 
    `npm run dev` keeps renderer/dist rebuilt on save (esbuild watch, plus the
-   app.css copy watcher in scripts/build-renderer.mjs). electron-reload watches
-   that output and reloads the window itself, so a save lands in the app without
-   Ctrl+R. Only app.js and app.css are watched: the sourcemap, index.html and
-   the fonts are rewritten by the same builds and would each fire a second
-   reload.
+   stylesheet copy watcher in scripts/build-renderer.mjs). electron-reload
+   watches that output and reloads the window itself, so a save lands in the
+   app without Ctrl+R. Only app.js, app.css and styles/ are watched: the
+   sourcemap, index.html and the fonts are rewritten by the same builds and
+   would each fire a second reload.
 
    This is a page reload, not state-preserving HMR: the React tree remounts and
    the app returns to its start screen. Main/preload changes are not covered,
@@ -50,7 +50,7 @@ function enableHotReload(): void {
     paths: string[],
     options?: Record<string, unknown>
   ) => void;
-  electronReload([path.join(dist, 'app.js'), path.join(dist, 'app.css')], {
+  electronReload([path.join(dist, 'app.js'), path.join(dist, 'app.css'), path.join(dist, 'styles')], {
     // The dev bundle is ~2.3MB and lands in more than one filesystem event;
     // 200ms was not enough to coalesce them and every save reloaded twice.
     awaitWriteFinish: { stabilityThreshold: 600, pollInterval: 100 },

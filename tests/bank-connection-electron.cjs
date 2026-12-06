@@ -13,6 +13,9 @@
      - the name is set at the list row's 13px, not the field's default;
      - hovering an account select does not change its size (the mouse is
        really moved over it, through the DevTools protocol);
+     - "Which account is which" and its prose sit at the top of their row,
+       level with the account list, not halfway down it;
+     - Save key sits on the key field's line, after it;
      - the section draws no heading of its own (the Settings page titles it).
 
    Run with:  npx electron tests/bank-connection-electron.cjs
@@ -84,6 +87,19 @@ window.__mount = async () => {
 window.__runTests = async () => {
   /* ---- no heading of its own ----------------------------------------- */
   check('draws no section heading', !host.querySelector('.section-head, h2'), host.innerHTML.slice(0, 200));
+
+  /* ---- the title sits at the top of its row -------------------------- */
+  const list = host.querySelector('.bank-links');
+  const prose = list.closest('.set-row').firstElementChild;
+  const tops = [prose.getBoundingClientRect().top, list.parentElement.getBoundingClientRect().top];
+  check('Which account is which is level with the top of the list', Math.abs(tops[0] - tops[1]) < 1, tops.join(' / '));
+
+  /* ---- Save key follows the key field on its line ------------------- */
+  const keyBox = byLabel('BankSync API key').getBoundingClientRect();
+  const saveBox = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Save key').getBoundingClientRect();
+  check('Save key is on the line of the key field',
+    Math.abs((keyBox.top + keyBox.bottom) - (saveBox.top + saveBox.bottom)) < 2, keyBox.top + ' / ' + saveBox.top);
+  check('and comes after it', saveBox.left >= keyBox.right, keyBox.right + ' / ' + saveBox.left);
 
   /* ---- the name is editable ------------------------------------------ */
   const name = byLabel('Name for Example Bank Saver');

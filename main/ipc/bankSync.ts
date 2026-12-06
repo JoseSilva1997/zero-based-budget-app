@@ -14,12 +14,14 @@
                           name in this app, kept with the links; an empty
                           name restores BankSync's label.
    'bank-sync:forget'   -> BankSyncStatus. Removes the key, names and links.
-   'bank-sync:fetch'    { monthId, accountId, from? } -> ImportAddedFile. The
-                          account's transactions from 'from' ("YYYY-MM-DD";
+   'bank-sync:fetch'    { monthId, accountId, from?, to?, keys? } -> ImportAddedFile.
+                          The account's transactions (from every bank account
+                          linked to it, or just 'keys') from 'from' ("YYYY-MM-DD";
                           the 1st of the month when left out, never before
-                          the 1st of the month before) to the month's end or
-                          today, added to the month's pending upload like a
-                          statement. A start outside that range is refused.
+                          the 1st of the month before) to 'to' (the month's
+                          end or today when left out, never after either),
+                          added to the month's pending upload like a
+                          statement. A date outside its range is refused.
    ============================================================ */
 import { app, ipcMain, safeStorage } from 'electron';
 import { getDb } from '../db';
@@ -53,13 +55,13 @@ export function registerBankSyncIpc(): void {
     guardAsync(async () => sync.rename(String(p.key), String(p.name ?? ''))));
   ipcMain.handle('bank-sync:forget', () => guardAsync(async () => sync.forget()));
 
-  ipcMain.handle('bank-sync:fetch', (_e, p: { monthId: number; accountId: number; from?: string | null }) =>
+  ipcMain.handle('bank-sync:fetch', (_e, p: { monthId: number; accountId: number; from?: string | null; to?: string | null; keys?: string[] | null }) =>
     guardAsync(async (): Promise<ImportAddedFile> => {
       const db = getDb();
       const month = db.prepare(`SELECT month FROM budget_months WHERE id = ?`).get(p.monthId) as
         | { month: string } | undefined;
       if (!month) throw new Error('That month is no longer in your budget, so nothing was fetched.');
-      const rows = await sync.fetchRows(Number(p.accountId), month.month, p.from ?? null);
+      const rows = await sync.fetchRows(Number(p.accountId), month.month, p.from ?? null, p.to ?? null, p.keys ?? null);
       return addSyncedRows(db, {
         monthId: p.monthId,
         accountId: Number(p.accountId),

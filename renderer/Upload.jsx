@@ -252,15 +252,34 @@ function AssignDialog({ held, review, month, onSent, onChanged, onCancel, onDone
    which are fetched. Each ticked one is added to the upload as a file; a
    refusal (already fetched, nothing in the period) is said with its account's
    label and the rest go on. */
-function BankFetch({ targets, month, onChanged, onError }) {
+function BankFetch({ targets, month, period, onChanged, onError }) {
   const none = targets.length === 0;
   const { imports } = useStore();
-  const win = fetchWindow(month);
+  const win = fetchWindow(month, new Date(), period);
   const [from, setFrom] = useState(win.from);
+  const [to, setTo] = useState(win.to);
   const [unticked, setUnticked] = useState(() => new Set());
   const [fetching, setFetching] = useState(false);
   const chosen = targets.filter((a) => !unticked.has(a.key));
-  const fromOk = !!from && from >= win.min && from <= win.to;
+  const [listOpen, setListOpen] = useState(false);
+  const listBtn = useRef(null);
+  const closeList = useCallback(() => setListOpen(false), []);
+  const summary = none ? "No accounts"
+    : chosen.length === targets.length ? "All accounts"
+      : chosen.length === 0 ? "Choose accounts"
+        : chosen.length === 1 ? chosen[0].label : `${chosen.length} of ${targets.length} accounts`;
+  // The menu is portalled out of the sheet, so Tab off either end closes it
+  // and carries on from the dropdown button.
+  const leaveList = (e, close) => {
+    if (e.key !== "Tab") return;
+    const ticks = [...e.currentTarget.querySelectorAll("input")];
+    if (e.target === ticks[e.shiftKey ? 0 : ticks.length - 1]) close();
+  };
+  const fromOk = !!from && from >= win.min && from <= win.max;
+  // The end is judged against the start only once the start itself is good.
+  const toMin = fromOk ? from : win.min;
+  const toOk = !!to && to >= toMin && to <= win.max;
+  const datesOk = fromOk && toOk;
 
   const toggle = (key) => setUnticked((prev) => {
     const next = new Set(prev);
@@ -272,9 +291,16 @@ function BankFetch({ targets, month, onChanged, onError }) {
     setFetching(true);
     onError(null);
     const problems = [];
+    // Pots of one bank are separate bank accounts that fetch into the same
+    // account, so each account is fetched once, with all its chosen pots.
+    const byAccount = new Map();
     for (const a of chosen) {
-      try { await imports.fetchFromBank(month, a.linkedAccountId, from); }
-      catch (err) { problems.push(`${a.label}: ${err.message}`); }
+      if (!byAccount.has(a.linkedAccountId)) byAccount.set(a.linkedAccountId, []);
+      byAccount.get(a.linkedAccountId).push(a);
+    }
+    for (const [accountId, list] of byAccount) {
+      try { await imports.fetchFromBank(month, accountId, from, to, list.map((a) => a.key)); }
+      catch (err) { problems.push(`${list.map((a) => a.label).join(", ")}: ${err.message}`); }
     }
     if (problems.length) onError(problems.join(" "));
     await onChanged();
@@ -283,37 +309,52 @@ function BankFetch({ targets, month, onChanged, onError }) {
 
   return (
     <div className="upload-bank" data-bank-fetch>
-      <div className="upload-bank-when">
-        <span className="upload-bank-word">From</span>
-        <input type="date" className={cx("tinput tray upload-bank-date", !fromOk && "is-invalid")} aria-label="Fetch from"
-          aria-invalid={!fromOk || undefined} aria-describedby={fromOk ? undefined : "upload-bank-range"}
-          disabled={none} value={from} min={win.min} max={win.to} onChange={(e) => setFrom(e.target.value)} />
-        <span className="upload-bank-word">to {shortDate(win.to)}</span>
+      <div className="upload-bank-row">
+        <button ref={listBtn} type="button" className="btn btn-sm upload-bank-pick" data-bank-pick disabled={none}
+          aria-label={`Bank accounts to fetch: ${summary}`} aria-expanded={listOpen}
+          onClick={() => setListOpen((o) => !o)}>
+          <span className="truncate">{summary}</span> <Icons.down size={14} />
+        </button>
+        {listOpen && (
+          <AnchoredMenu anchorRef={listBtn} className="upload-bank-menu" label="Bank accounts to fetch" onClose={closeList}>
+            {(close) => (
+              <div onKeyDown={(e) => leaveList(e, close)}>
+                {targets.map((a, i) => (
+                  <label key={a.key} className="upload-bank-account">
+                    <input type="checkbox" className="upload-tick" autoFocus={i === 0} checked={!unticked.has(a.key)}
+                      aria-label={`Fetch ${a.label}`} onChange={() => toggle(a.key)} />
+                    <span className="truncate" title={a.label}>{a.label}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </AnchoredMenu>
+        )}
+        <div className="upload-bank-when">
+          <span className="upload-bank-word">From</span>
+          <input type="date" className={cx("tinput tray upload-bank-date", !fromOk && "is-invalid")} aria-label="Fetch from"
+            aria-invalid={!fromOk || undefined} aria-describedby={fromOk ? undefined : "upload-bank-range"}
+            disabled={none} value={from} min={win.min} max={win.max} onChange={(e) => setFrom(e.target.value)} />
+          <span className="upload-bank-word">to</span>
+          <input type="date" className={cx("tinput tray upload-bank-date", !toOk && "is-invalid")} aria-label="Fetch to"
+            aria-invalid={!toOk || undefined} aria-describedby={fromOk && !toOk ? "upload-bank-range" : undefined}
+            disabled={none} value={to} min={toMin} max={win.max} onChange={(e) => setTo(e.target.value)} />
+        </div>
+        <button className="btn upload-bank-go" onClick={run} disabled={fetching || chosen.length === 0 || !datesOk}
+          aria-describedby={none ? "upload-bank-none" : undefined}>
+          <Icons.download size={16} /> {fetching ? "Fetching…" : "Fetch from bank"}
+        </button>
       </div>
-      {!fromOk && (
+      {!datesOk && (
         <span id="upload-bank-range" className="upload-bank-range" data-bank-range>
-          Choose a start from {shortDate(win.min)} to {shortDate(win.to)}.
+          {fromOk ? `Choose an end from ${shortDate(toMin)} to ${shortDate(win.max)}.` : `Choose a start from ${shortDate(win.min)} to ${shortDate(win.max)}.`}
         </span>
       )}
-      {none ? (
+      {none && (
         <p id="upload-bank-none" className="upload-bank-none" data-bank-none>
           No bank account is linked. Link one in Settings, under Bank connection.
         </p>
-      ) : (
-        <div className="upload-bank-accounts" role="group" aria-label="Bank accounts to fetch">
-          {targets.map((a) => (
-            <label key={a.key} className="upload-bank-account">
-              <input type="checkbox" className="upload-tick" checked={!unticked.has(a.key)}
-                aria-label={`Fetch ${a.label}`} onChange={() => toggle(a.key)} />
-              <span className="truncate" title={a.label}>{a.label}</span>
-            </label>
-          ))}
-        </div>
       )}
-      <button className="btn upload-bank-go" onClick={run} disabled={fetching || chosen.length === 0 || !fromOk}
-        aria-describedby={none ? "upload-bank-none" : undefined}>
-        <Icons.download size={15} /> {fetching ? "Fetching…" : "Fetch from bank"}
-      </button>
     </div>
   );
 }
@@ -330,7 +371,7 @@ function BankFetch({ targets, month, onChanged, onError }) {
    on. */
 const NO_BANK = { encryptionAvailable: true, hasKey: false, accounts: [] };
 
-function UploadStep({ review, month, onChanged, onReview, onAsking }) {
+function UploadStep({ review, month, period, onChanged, onReview, onAsking }) {
   const { imports } = useStore();
   const [held, setHeld] = useState([]);
   const nextKey = useRef(0);
@@ -389,27 +430,34 @@ function UploadStep({ review, month, onChanged, onReview, onAsking }) {
     open(lines);
   };
 
+  // A fetch from the bank adds its file as "Bank, YYYY-MM" (main/ipc/
+  // bankSync.ts). Those are listed under the footer, the rest in the box.
+  const isFetched = (f) => /^Bank, \d{4}-\d{2}$/.test(f.filename);
+  const bankFiles = inBatch.filter(isFetched);
+  const statementFiles = inBatch.filter((f) => !isFetched(f));
+  const fileLine = (f) => (
+    <li key={`f${f.id}`} className="upload-file" data-batch-file={f.id}>
+      <Icons.copy size={14} className="upload-file-glyph" />
+      <span className="upload-file-name truncate" title={f.filename}>{f.filename}</span>
+      <span className="upload-file-account truncate">{f.account.name}</span>
+      <span className="num upload-file-rows">{f.rowCount} {f.rowCount === 1 ? "row" : "rows"}</span>
+      <button className="icon-btn compact subtle" onClick={() => remove(f)}
+        aria-label={`Remove ${f.filename}`} title="Remove this file"><Icons.x size={14} /></button>
+    </li>
+  );
+
   const note = total === 0
-    ? "Add a statement to review it."
+    ? ""
     : held.length === 0
       ? `${inBatch.length} ${inBatch.length === 1 ? "file" : "files"} ready to review.`
       : `${held.length} ${held.length === 1 ? "file" : "files"} to add${inBatch.length ? `, ${inBatch.length} already in the upload` : ""}. You choose each one's account at Review.`;
 
   return (
     <>
-      <section className="panel upload-box" data-upload-box aria-label="Add transactions">
-        {total > 0 && (
+      <section className="upload-box" data-upload-box aria-label="Add transactions">
+        {statementFiles.length + held.length > 0 && (
           <ul className="upload-files">
-            {inBatch.map((f) => (
-              <li key={`f${f.id}`} className="upload-file" data-batch-file={f.id}>
-                <Icons.copy size={14} className="upload-file-glyph" />
-                <span className="upload-file-name truncate" title={f.filename}>{f.filename}</span>
-                <span className="upload-file-account truncate">{f.account.name}</span>
-                <span className="num upload-file-rows">{f.rowCount} {f.rowCount === 1 ? "row" : "rows"}</span>
-                <button className="icon-btn compact subtle" onClick={() => remove(f)}
-                  aria-label={`Remove ${f.filename}`} title="Remove this file"><Icons.x size={14} /></button>
-              </li>
-            ))}
+            {statementFiles.map(fileLine)}
             {held.map((h) => (
               <li key={`h${h.key}`} className="upload-file is-held" data-held-file>
                 <Icons.copy size={14} className="upload-file-glyph" />
@@ -421,7 +469,14 @@ function UploadStep({ review, month, onChanged, onReview, onAsking }) {
             ))}
           </ul>
         )}
-        <div className={cx("upload-sources", bank && "is-split")}>
+        <div className="upload-sources">
+          {bank && (
+            <div className={cx("upload-source upload-bank-side", bankTargets.length === 0 && "is-disabled")} data-bank-side>
+              <h3 className="eyebrow upload-source-title">Fetch from bank</h3>
+              <BankFetch key={month} targets={bankTargets} month={month} period={period} onChanged={onChanged} onError={setError} />
+            </div>
+          )}
+          {bank && <div className="upload-or">or</div>}
           <div className="upload-source" data-upload-statements>
             {bank && <h3 className="eyebrow upload-source-title">Statements</h3>}
             <label className={cx("upload-drop", over && "is-over")}
@@ -435,12 +490,6 @@ function UploadStep({ review, month, onChanged, onReview, onAsking }) {
                 onChange={(e) => { const list = [...e.target.files]; e.target.value = ""; hold(list); }} />
             </label>
           </div>
-          {bank && (
-            <div className={cx("upload-source upload-bank-side", bankTargets.length === 0 && "is-disabled")} data-bank-side>
-              <h3 className="eyebrow upload-source-title">Fetch from bank</h3>
-              <BankFetch key={month} targets={bankTargets} month={month} onChanged={onChanged} onError={setError} />
-            </div>
-          )}
         </div>
         {error && <Alert className="upload-box-error">{error}</Alert>}
       </section>
@@ -450,6 +499,11 @@ function UploadStep({ review, month, onChanged, onReview, onAsking }) {
           {reading ? "Reading…" : "Review"} <Icons.right size={15} />
         </button>
       </div>
+      {bankFiles.length > 0 && (
+        <ul className="upload-files upload-files-bank" aria-label="Fetched from the bank">
+          {bankFiles.map(fileLine)}
+        </ul>
+      )}
       {asking && (
         <AssignDialog held={asking} review={review} month={month} onChanged={onChanged}
           onSent={letGo}
@@ -980,7 +1034,7 @@ function PreviousImports({ history, onUndo }) {
 }
 
 /* ---- the sheet --------------------------------------------------------- */
-function UploadSheet({ month, currency, onClose }) {
+function UploadSheet({ month, period, currency, onClose }) {
   const { imports, toast } = useStore();
   const [review, setReview] = useState(null);
   // 'upload' | 'review'. Decided once, on the first read: a pending upload
@@ -1063,7 +1117,7 @@ function UploadSheet({ month, currency, onClose }) {
   }, [imports, load, toast]);
 
   return (
-    <Sheet label="Upload transactions" closeLabel="Close the upload" onClose={ask || assigning ? noop : onClose}
+    <Sheet label="Upload transactions" className="quick-sheet upload-sheet" closeLabel="Close the upload" onClose={ask || assigning ? noop : onClose}
       head={
         <div className="upload-head-id">
           <span className="upload-head-mark"><Icons.upload size={18} /></span>
@@ -1073,7 +1127,7 @@ function UploadSheet({ month, currency, onClose }) {
           </div>
         </div>
       }>
-      {review && step === "upload" && <UploadStep review={review} month={month} onChanged={load} onReview={() => setStep("review")} onAsking={setAssigning} />}
+      {review && step === "upload" && <UploadStep review={review} month={month} period={period} onChanged={load} onReview={() => setStep("review")} onAsking={setAssigning} />}
       {review && step === "review" && <ReviewStep review={review} currency={currency} onUpdate={updateRow} onBack={() => setStep("upload")}
         busy={busy} onConfirm={confirm} onDiscard={() => setAsk({ kind: "discard" })} />}
 

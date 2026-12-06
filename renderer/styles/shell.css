@@ -241,28 +241,40 @@ button.brand-mark:hover .brand-mark-chev, button.brand-mark:focus-visible .brand
    it. */
 /* The canvas. Its fill is the theme's --canvas-wash, which defaults to a flat
    --board; obsidian states a radial gradient instead. */
-.main { min-width: 0; overflow-y: auto; overflow-x: auto; height: 100%; background: var(--canvas-wash); }
+.main { min-width: 0; overflow-y: auto; overflow-x: auto; scrollbar-gutter: stable; height: 100%; background: var(--canvas-wash); }
 .main-inner { max-width: var(--maxw); margin: 0 auto; padding: 30px 38px 80px; }
 
 /* Topbar with month nav */
-.topbar { display: flex; align-items: center; justify-content: space-between; gap: var(--gap); margin-bottom: 42px; }
-.month-nav { display: flex; align-items: flex-end; gap: 14px; }
-.month-nav .icon-btn { align-items: flex-end; }
+.topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-5) var(--gap); margin-bottom: 42px; }
+/* Its width never changes from month to month, so nothing beside or inside it
+   shifts while stepping through: the title and the two date buttons are each
+   wider than their longest text, and the nav as a whole than all of them. */
+.month-nav { display: flex; align-items: center; gap: var(--space-4); min-width: 500px; flex: none; }
+.month-switch, .month-period { display: flex; align-items: center; }
+.month-switch { gap: var(--space-3); }
 .month-step {
-  width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
-  background: var(--raised); border: 1px solid var(--rule-strong); color: var(--ink-2);
-  box-shadow: var(--shadow-sm);
-  transition: color .14s, border-color .14s, box-shadow .14s, transform .14s;
+  width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+  background: transparent; border: 0; color: var(--muted);
+  transition: color .14s, background-color .14s;
 }
-.month-step:hover:not(:disabled) { color: var(--ink); border-color: color-mix(in srgb, var(--accent) 45%, var(--rule-strong)); transform: translateY(-1px); }
-.month-step:disabled { opacity: .4; cursor: default; }
-.month-title { display: flex; flex-direction: column; line-height: 1; }
-.month-title .yr { font-size: var(--text-12); color: var(--muted); letter-spacing: 0.06em; margin-bottom: 4px; font-weight: 500; }
-.month-title .mo { font-size: var(--text-34); font-weight: 600; letter-spacing: -0.025em; }
+.month-step:hover:not(:disabled) { color: var(--ink); background: rgba(255, 255, 255, 0.06); }
+.month-step:disabled { opacity: .35; cursor: default; }
+.month-title { display: flex; flex-direction: column; align-items: center; width: 80px; line-height: 1; }
+.month-title .yr { font-size: var(--text-12); color: var(--muted); letter-spacing: 0.06em; margin-bottom: 3px; font-weight: 500; }
+.month-title .mo { font-size: 26px; font-weight: 600; letter-spacing: -0.025em; }
 .page-title { font-size: var(--text-34); font-weight: 600; letter-spacing: -0.025em; }
+/* The first and last day the month counts, between the title and the next
+   arrow. */
+.month-period { gap: var(--space-3); color: var(--muted); font-size: var(--text-13); }
+.day-picker { position: relative; display: inline-flex; }
+.btn.day-picker-btn { width: 68px; font-variant-numeric: tabular-nums; padding: 3px var(--space-3); color: var(--ink); border-color: var(--rule); border-radius: var(--radius-3xs); background: var(--raised); }
+/* Under its button and unseen, so the calendar opens from there. */
+.day-picker-input { position: absolute; inset: 0; width: 100%; opacity: 0; pointer-events: none; color-scheme: dark; }
 .page-sub { color: var(--muted); font-size: var(--text-14); margin-top: 4px; }
 /* The Wallet / New month pair at the right of the topbar. */
 .topbar-actions { display: flex; gap: var(--space-3); }
+.topbar-actions .btn { white-space: nowrap; }
+.btn-delete-month:hover:not(:disabled) { color: var(--breach-ink); border-color: rgba(244, 63, 94, 0.45); }
 
 /* ============================================================
    Month Budget screen furniture that main.jsx composes itself: the
@@ -277,10 +289,6 @@ button.brand-mark:hover .brand-mark-chev, button.brand-mark:focus-visible .brand
    work surface, not one more strip of setup, and the break says so
    before a single row of it is on screen. */
 .section-head.allocations-head { margin-top: 42px; }
-/* The three money columns' labels sit over right-aligned figures, so they are
-   right-aligned too. Scoped to .budget-colhead because "col-right" says
-   nothing about which table it belongs to. */
-.budget-colhead .col-right { text-align: right; }
 
 /* Where a dragged group will land. A bar rather than a hairline: it has to be
    findable at a glance mid-drag. The negative top margin pulls it into the
@@ -295,17 +303,11 @@ button.brand-mark:hover .brand-mark-chev, button.brand-mark:focus-visible .brand
 .empty.no-groups { margin-bottom: 14px; }
 
 /* The inline "name your new group" row, which replaces the Add group button
-   while it is open. */
-.panel.new-group-row {
-  display: flex; align-items: center;
-  gap: var(--space-3); padding: var(--space-5) var(--space-6);
-}
+   while it is open, in the Allocations heading's row. */
+.new-group-row { display: flex; align-items: center; gap: var(--space-3); }
 /* Heavier than .tinput's own 500, and capped rather than stretched: a group
    name is a heading, and the row is far wider than one needs. */
 .tinput.new-group-input { max-width: 320px; font-weight: 600; }
-/* The quiet "+ Add group" affordance. Its ink comes from .btn-quiet in
-   controls.css; only the margin is particular to this button. */
-.add-group-btn { margin-top: var(--space-1); }
 
 /* ============================================================
    The two screens that stand in for the shell rather than sit inside it.

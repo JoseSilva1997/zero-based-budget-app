@@ -179,9 +179,8 @@
 
   /* The budget grid, in one place, because five call sites draw it: the column
      header and the four row shapes (item, group, entry, add-entry). Callers
-     pair it with gap: 10 and padding: 7px 8px. The Difference column is the
-     fifth track; below 1200px it is dropped here and hidden with .col-diff. */
-  --budget-cols: 1fr 150px 158px 150px 78px;
+     pair it with gap: 10 and padding: 7px 8px. */
+  --budget-cols: 1fr 66px 66px 32px;
 }
 
 /* ============================================================
@@ -211,6 +210,8 @@
   --breach: oklch(0.63 0.20 27);
   --breach-soft: oklch(0.31 0.10 27);
   --breach-ink: oklch(0.80 0.15 27);
+  /* The red of a bar's over-limit stretch, flat. */
+  --breach-fill: rgba(244, 63, 94, 0.75);
   --info: oklch(0.72 0.13 240);
   --info-soft: oklch(0.31 0.08 240);
 
@@ -302,7 +303,7 @@
      else is neutral. --wash-breach replaces the accent on a group header that
      is over, so the loudest surface on the page is always the one that needs
      attention. */
-  --wash-head: color-mix(in srgb, var(--accent) 13%, var(--board));
+  --wash-head: #181b27;
   --wash-open: color-mix(in srgb, var(--accent) 6%, var(--raised));
   --wash-tray: color-mix(in srgb, var(--accent) 5%, var(--board));
   /* Deliberately WEAKER than --wash-head, not stronger, even though it is the

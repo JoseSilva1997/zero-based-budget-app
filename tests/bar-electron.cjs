@@ -57,7 +57,7 @@ const month = (allocated, actual, income) => ({
 const mount = (mo) => {
   const host = document.createElement('div');
   document.body.appendChild(host);
-  createRoot(host).render(createElement(MonthBar, { mo, currency: '£' }));
+  createRoot(host).render(createElement(MonthBar, { mo, members: [{ id: 'm1', name: 'Alex', color: '#38bdf8' }], currency: '£' }));
   return host;
 };
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -123,9 +123,9 @@ window.__runTests = async () => {
   check('over-allocated fills all start at the track edge', anchored(over));
   check('over-allocated fills nest', nested(over), widths(over).join(' | '));
   // The mark paints; the copy has to say why. Without this, a regression
-  // pinning "remaining" in every state would still pass everything else in
+  // pinning "unallocated" in every state would still pass everything else in
   // this case.
-  check('over-allocated says over-allocated', over.textContent.includes('over-allocated'), over.textContent);
+  check('over-allocated says over income', over.textContent.includes('over income'), over.textContent);
 
   // The case three fix rounds were spent getting right: income 4200,
   // allocated 3400, actual 4500. The allocation never exceeded income, so
@@ -136,8 +136,8 @@ window.__runTests = async () => {
   const beyond = mount(month(3400, 4500, 4200));
   await tick();
   check('beyond-but-not-over-allocated draws the income mark', beyond.querySelectorAll('.bar-mark-tick').length === 1);
-  check('beyond-but-not-over-allocated still says remaining',
-    beyond.textContent.includes('remaining') && !beyond.textContent.includes('over-allocated'),
+  check('beyond-but-not-over-allocated still says unallocated, and over plan',
+    beyond.textContent.includes('unallocated') && !beyond.textContent.includes('over income') && beyond.textContent.includes('over plan'),
     beyond.textContent);
   // Both breach spans are live here (the overspend clears the plan and then
   // clears income too), and stacking them is what makes them read as one

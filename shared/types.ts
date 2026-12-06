@@ -56,6 +56,9 @@ export interface Bank {
 export interface BudgetMonth {
   id: number;
   month: string; // YYYY-MM
+  /** The days the month counts, where picked; null means the default. */
+  period_from: string | null;
+  period_to: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -80,6 +83,9 @@ export interface BudgetIncome {
 export interface BudgetGroup {
   id: number;
   name: string;
+  /** A lucide icon's name and its "#rrggbb"; null for no icon. */
+  icon: string | null;
+  icon_color: string | null;
   kind: GroupKind;
   collapsed: number;
   archived: number;
@@ -182,6 +188,8 @@ export interface BlobItem {
 export interface BlobGroup {
   id: string;
   name: string;
+  icon?: string | null;
+  iconColor?: string | null;
   isSavings: boolean;
   collapsed: boolean;
   items: BlobItem[];
@@ -196,6 +204,7 @@ export interface BlobIncome {
 
 export interface BlobMonth {
   id: string; // == month key "YYYY-MM"
+  period?: MonthPeriod;
   incomes: BlobIncome[];
   groups: BlobGroup[];
 }
@@ -256,6 +265,8 @@ export interface ItemRead {
 export interface GroupRead {
   id: number;
   name: string;
+  icon: string | null;
+  iconColor: string | null;
   isSavings: boolean;
   collapsed: boolean;
   kind: GroupKind;
@@ -277,8 +288,15 @@ export interface IncomeRead {
 export interface MonthTree {
   id: number; // budget_months.id
   month: string; // "YYYY-MM"
+  period: MonthPeriod;
   incomes: IncomeRead[];
   groups: GroupRead[];
+}
+
+/** The first and last day a month counts, both "YYYY-MM-DD". */
+export interface MonthPeriod {
+  from: string;
+  to: string;
 }
 
 export interface MonthTotals {

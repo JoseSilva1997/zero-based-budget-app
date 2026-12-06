@@ -4,16 +4,16 @@
    ============================================================ */
 import React, { useState, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import { THEME_IDS, DEFAULT_THEME_ID, fmt, monthLabel, walletSummary } from './lib/index.js';
+import { THEME_IDS, DEFAULT_THEME_ID, fmt, monthLabel, shortDate, walletSummary } from './lib/index.js';
 import { api, can } from './lib/api.js';
 import { StoreProvider, useStore } from './store.jsx';
 import { Avatar, ConfirmDialog, EmptyState, Icons, MsIcons, Section, Tile } from './ui/index.js';
 import { WalletSheet } from './Accounts.jsx';
 import { UploadSheet } from './Upload.jsx';
 import { GroupCard, NewMonthModal, useBudgetDrag } from './MonthGroups.jsx';
-import { IncomeSection } from './MonthBudget.jsx';
+import { IncomeSheet } from './IncomePanel.jsx';
 import { MonthBar } from './MonthBar.jsx';
-import { QuickEntrySection } from './QuickEntry.jsx';
+import { QuickEntrySheet } from './QuickEntry.jsx';
 import { HistoryScreen } from './History.jsx';
 import { DashboardScreen } from './Dashboard.jsx';
 import { SettingsScreen } from './Settings.jsx';
@@ -22,11 +22,29 @@ import { StartupErrorScreen } from './StartupError.jsx';
 import { FindBar } from './Find.jsx';
 import { DebugMenu } from './DebugMenu.jsx';
 
-function MonthBudgetScreen({ state, dispatch, currency, onNewMonth }) {
+/* A date shown as day and month only. The native field would always print the
+   year, so it stays out of sight and the button opens its calendar. Clearing
+   the date there goes back to the default. */
+function DayPicker({ label, value, min, max, onPick }) {
+  const input = useRef(null);
+  return (
+    <span className="day-picker">
+      <button type="button" className="btn btn-sm btn-ghost day-picker-btn" aria-label={`${label} ${shortDate(value)}`} title={label}
+        onClick={() => input.current.showPicker()}>
+        {shortDate(value)}
+      </button>
+      <input ref={input} type="date" className="day-picker-input" tabIndex={-1} aria-hidden="true"
+        value={value} min={min} max={max} onChange={(e) => onPick(e.target.value || null)} />
+    </span>
+  );
+}
+
+function MonthBudgetScreen({ state, dispatch, currency, onNewMonth, quickOpen, setQuickOpen }) {
   const mid = state.activeMonth;
   const mo = state.months[mid];
   const lbl = monthLabel(mid);
   const idx = state.order.indexOf(mid);
+  const [incomeOpen, setIncomeOpen] = useState(false);
   const [addingGroup, setAddingGroup] = useState(false);
   const [newGroup, setNewGroup] = useState("");
   const [walletOpen, setWalletOpen] = useState(false);
@@ -39,75 +57,79 @@ function MonthBudgetScreen({ state, dispatch, currency, onNewMonth }) {
   const commitGroup = () => { if (newGroup.trim()) dispatch({ type: "addGroup", month: mid, name: newGroup.trim() }); setNewGroup(""); setAddingGroup(false); };
   const wallet = walletSummary(mo, state.settings.accounts);
   const drag = useBudgetDrag(mid, dispatch);
-  const GroupDropLine = () => <div className="group-drop-line" />;
 
   return (
     <div className="fade-in">
       <div className="topbar">
         <div className="month-nav">
+          <div className="month-switch">
           <button className="month-step" disabled={idx <= 0} aria-label="Previous month" title="Previous month" onClick={() => dispatch({ type: "setActive", id: state.order[idx - 1] })}><Icons.left size={18} /></button>
           <div className="month-title">
             <span className="yr">{lbl.yr}</span>
-            <span className="mo">{lbl.mo}</span>
+            <span className="mo">{lbl.mo.slice(0, 3)}</span>
           </div>
           <button className="month-step" disabled={idx >= state.order.length - 1} aria-label="Next month" title="Next month" onClick={() => dispatch({ type: "setActive", id: state.order[idx + 1] })}><Icons.right size={18} /></button>
-          {canDeleteMonth && (
-            <button className="icon-btn subtle" aria-label={`Delete ${lbl.mo} ${lbl.yr}`} title="Delete this month" onClick={() => setConfirmMonth(true)}><Icons.trash size={15} /></button>
+          </div>
+          {mo.period && (
+            <div className="month-period">
+              <span>From</span>
+              <DayPicker label="Counts from" value={mo.period.from} max={mo.period.to}
+                onPick={(from) => dispatch({ type: "setPeriod", month: mid, patch: { from } })} />
+              <span>to</span>
+              <DayPicker label="Counts to" value={mo.period.to} min={mo.period.from}
+                onPick={(to) => dispatch({ type: "setPeriod", month: mid, patch: { to } })} />
+            </div>
           )}
         </div>
         <div className="topbar-actions">
-          {/* A plain secondary: the accent in this bar already belongs to "New
-              month" and to the Wallet's glyph, and uploading is an occasional
-              chore rather than the thing the screen is for. */}
-          {can("importReview") && (
-            <button className="btn" onClick={() => setUploadOpen(true)} title="Import a bank statement into this month">
-              <Icons.upload size={16} /> Upload transactions
-            </button>
-          )}
           <button className="btn wallet-btn" onClick={() => setWalletOpen(true)} title="Open Wallet - funding plan by account">
             <Icons.wallet size={16} />
             Wallet
             <span className="wallet-amt">{fmt(currency, wallet.toFund, { cents: false })}</span>
             {wallet.hasUnassigned && <span className="wallet-warn" role="img" aria-label="Some allocations aren't assigned to an account" title="Some allocations aren't assigned to an account" />}
           </button>
+          {canDeleteMonth && (
+            <button className="btn btn-delete-month" title={`Delete ${lbl.mo} ${lbl.yr}`} onClick={() => setConfirmMonth(true)}>
+              <Icons.trash size={16} /> Delete month
+            </button>
+          )}
           <button className="btn btn-primary" onClick={onNewMonth}><Icons.plus size={16} /> New month</button>
         </div>
       </div>
 
-      <MonthBar mo={mo} currency={currency} />
-
-      <IncomeSection mo={mo} currency={currency} members={state.settings.members} dispatch={dispatch} month={mid} />
-
-      <QuickEntrySection mo={mo} month={mid} currency={currency} dispatch={dispatch} />
+      <MonthBar mo={mo} members={state.settings.members} currency={currency} onIncome={() => setIncomeOpen(true)} onSpend={() => setQuickOpen(true)}
+        onUpload={can("importReview") ? () => setUploadOpen(true) : null} />
 
       <Section title="Allocations" className="allocations-head">
-        {/* Same grid as the rows below, plus a leading cell for their 26px drag
-            handle, so each label sits over the column it names. */}
-        <div className="eyebrow budget-colhead">
-          <span />
-          <span />
-          <span className="col-right">Allocated</span>
-          <span className="col-actual col-right">Actual</span>
-          <span className="col-diff col-right">Difference</span>
-          <span />
-        </div>
+        {addingGroup ? (
+          <div className="new-group-row">
+            <input autoFocus className="tinput new-group-input" value={newGroup} aria-label="New group name" onChange={(e) => setNewGroup(e.target.value)} placeholder="Group name (e.g. Healthcare)…"
+              onKeyDown={(e) => { if (e.key === "Enter") commitGroup(); if (e.key === "Escape") { setAddingGroup(false); setNewGroup(""); } }} onBlur={commitGroup} />
+            <button className="btn btn-sm btn-primary" onMouseDown={(e) => e.preventDefault()} onClick={commitGroup}>Add group</button>
+          </div>
+        ) : (
+          <button className="btn btn-sm" onClick={() => setAddingGroup(true)}><Icons.plus size={14} /> Add group</button>
+        )}
       </Section>
-      {/* Grounds the labels on the table rather than leaving them floating
-          over the first card. */}
-      <div className="budget-rule" aria-hidden="true" />
 
-      {mo.groups.map((g) => {
-        const showLine = !!drag.group && drag.group !== g.id && !!drag.overGroup && drag.overGroup.id === g.id;
-        const after = !!(drag.overGroup && drag.overGroup.after);
-        return (
-          <React.Fragment key={g.id}>
-            {showLine && !after && <GroupDropLine />}
-            <GroupCard group={g} groups={mo.groups} currency={currency} dispatch={dispatch} month={mid}
-              accounts={state.settings.accounts} drag={drag} />
-            {showLine && after && <GroupDropLine />}
-          </React.Fragment>
-        );
-      })}
+      {/* Two independent columns, so opening a card moves only the cards under
+          it in its own column. The order runs down the left column and on down
+          the right, so a drop line means what it shows: above or below that card. */}
+      <div className="group-grid">
+        {[0, 1].map((col) => (
+          <div key={col} className="group-col">
+            {mo.groups.map((g, i) => {
+              if ((i < Math.ceil(mo.groups.length / 2) ? 0 : 1) !== col) return null;
+              return (
+                <React.Fragment key={g.id}>
+                  <GroupCard group={g} groups={mo.groups} currency={currency} dispatch={dispatch} month={mid}
+                    accounts={state.settings.accounts} drag={drag} />
+                </React.Fragment>
+              );
+            })}
+          </div>
+        ))}
+      </div>
 
       {mo.groups.length === 0 && (
         <EmptyState icon={Icons.budget} title="No groups yet" className="no-groups">
@@ -115,21 +137,9 @@ function MonthBudgetScreen({ state, dispatch, currency, onNewMonth }) {
         </EmptyState>
       )}
 
-      {addingGroup ? (
-        <div className="panel new-group-row">
-          <input autoFocus className="tinput new-group-input" value={newGroup} aria-label="New group name" onChange={(e) => setNewGroup(e.target.value)} placeholder="Group name (e.g. Healthcare)…"
-            onKeyDown={(e) => { if (e.key === "Enter") commitGroup(); if (e.key === "Escape") { setAddingGroup(false); setNewGroup(""); } }} onBlur={commitGroup} />
-          <button className="btn btn-sm btn-primary" onMouseDown={(e) => e.preventDefault()} onClick={commitGroup}>Add group</button>
-        </div>
-      ) : (
-        /* Not a full-width dashed slab. A dashed outline the width of the page
-           reads as a drop target or a missing card, and it out-weighed every
-           real group above it; this is the same quiet "+ Add item" affordance
-           each group card already ends with, one level out. */
-        <button className="btn btn-ghost btn-quiet add-group-btn" onClick={() => setAddingGroup(true)}><Icons.plus size={16} /> Add group</button>
-      )}
-
-      {uploadOpen && <UploadSheet month={mid} currency={currency} onClose={() => setUploadOpen(false)} />}
+      {incomeOpen && <IncomeSheet mo={mo} month={mid} currency={currency} members={state.settings.members} dispatch={dispatch} onClose={() => setIncomeOpen(false)} />}
+      {quickOpen && <QuickEntrySheet mo={mo} month={mid} currency={currency} dispatch={dispatch} onClose={() => setQuickOpen(false)} />}
+      {uploadOpen && <UploadSheet month={mid} period={mo.period} currency={currency} onClose={() => setUploadOpen(false)} />}
 
       {walletOpen && <WalletSheet mo={mo} accounts={state.settings.accounts} members={state.settings.members} currency={currency} month={mid} onClose={() => setWalletOpen(false)} />}
 
@@ -208,6 +218,9 @@ function App() {
   const [settingsVisit, setSettingsVisit] = useState(0);
   const goTo = (id) => { setTab(id); if (id === "settings") setSettingsVisit((v) => v + 1); };
   const [newMonth, setNewMonth] = useState(false);
+  // The quick entry drawer. Held here so its shortcut can open it from any tab.
+  const [quickOpen, setQuickOpen] = useState(false);
+  useEffect(() => { if (tab !== "budget") setQuickOpen(false); }, [tab]);
   // find: `token` bumps on every Ctrl+F so an already-open bar re-selects.
   const [find, setFind] = useState({ open: false, token: 0 });
   // Menu handlers are registered once; they read live state through this ref
@@ -222,6 +235,7 @@ function App() {
     return api.onMenuCommand((command) => {
       switch (command) {
         case "newMonth": setNewMonth(true); break;
+        case "quickEntry": setTab("budget"); setQuickOpen(true); break;
         case "openFind": setFind((f) => ({ open: true, token: f.token + 1 })); break;
         case "goDashboard": setTab("dashboard"); break;
         case "goBudget": setTab("budget"); break;
@@ -343,7 +357,7 @@ function App() {
       <main className="main">
         <div className="main-inner">
           {tab === "dashboard" && <DashboardScreen currency={currency} onOpenMonth={(id) => { dispatch({ type: "setActive", id }); setTab("budget"); }} />}
-          {tab === "budget" && <MonthBudgetScreen state={state} dispatch={dispatch} currency={currency} onNewMonth={() => setNewMonth(true)} />}
+          {tab === "budget" && <MonthBudgetScreen state={state} dispatch={dispatch} currency={currency} onNewMonth={() => setNewMonth(true)} quickOpen={quickOpen} setQuickOpen={setQuickOpen} />}
           {tab === "history" && <HistoryScreen currency={currency} onOpenMonth={(id) => { dispatch({ type: "setActive", id }); setTab("budget"); }} />}
           {tab === "settings" && <SettingsScreen key={settingsVisit} state={state} dispatch={dispatch} currency={currency} toast={toast} />}
         </div>

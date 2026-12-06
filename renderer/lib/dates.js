@@ -90,12 +90,13 @@ export function stepEntryDate(monthId, iso, delta) {
 }
 
 /** How an entry's date reads in its month: the day alone in the month itself
- *  ("5"), the day and the month otherwise ("30 Oct"). */
-export function entryDayLabel(iso, monthId) {
+ *  ("5"), the day and the month otherwise ("30 Oct"). 'withMonth' always adds
+ *  the month. */
+export function entryDayLabel(iso, monthId, withMonth = false) {
   const v = validIso(iso);
   if (!v) return "";
   const d = Number(v.slice(8));
-  return v.slice(0, 7) === monthId ? String(d) : `${d} ${MONTH_NAMES[monthNumber(v) - 1].slice(0, 3)}`;
+  return !withMonth && v.slice(0, 7) === monthId ? String(d) : `${d} ${MONTH_NAMES[monthNumber(v) - 1].slice(0, 3)}`;
 }
 
 /** What was typed in a day field, as a date. A day alone keeps the month

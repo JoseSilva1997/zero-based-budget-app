@@ -3,10 +3,41 @@
    reorder, delete-this-month-only, and the New Month flow.
    ============================================================ */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnchoredMenu, ChoiceDialog, ConfirmDialog, DayField, DiffPill, FieldChip, Icons, MiniBar, Modal, MoneyInput, TextInline } from './ui/index.js';
+import { AnchoredMenu, ChoiceDialog, ConfirmDialog, DayField, FieldChip, Icons, MiniBar, Modal, MoneyInput, TextInline } from './ui/index.js';
 import { cx, entryDate, evalMoney, fmt, groupActual, groupAllocated, isExpr, itemActual, monthLabel, nextEntryDate, nextMonthId, normalizeItemName, refundOfNote, returnsNote, round2 } from './lib/index.js';
 import { useStore } from './store.jsx';
 import { AccountSelect } from './Accounts.jsx';
+import { GroupIconPicker } from './GroupIcon.jsx';
+
+/* ---- smooth open and close ---------------------------------------------
+   Content that opens and closes slides its height instead of popping. It stays
+   mounted while it closes, then unmounts, so a closed group costs nothing.
+   Overflow is clipped only while it moves. */
+const COLLAPSE_MS = 220;
+function Collapse({ open, children }) {
+  const [mounted, setMounted] = useState(open);
+  const [shown, setShown] = useState(open);
+  const [moving, setMoving] = useState(false);
+  useEffect(() => {
+    let t, raf;
+    if (open) {
+      setMounted(true);
+      setMoving(true);
+      raf = requestAnimationFrame(() => { raf = requestAnimationFrame(() => setShown(true)); });
+    } else {
+      setShown(false);
+      setMoving(true);
+    }
+    t = setTimeout(() => { setMoving(false); if (!open) setMounted(false); }, COLLAPSE_MS + 40);
+    return () => { clearTimeout(t); cancelAnimationFrame(raf); };
+  }, [open]);
+  if (!mounted) return null;
+  return (
+    <div className={cx("collapse", shown && "is-open")}>
+      <div className={cx("collapse-inner", moving && "is-moving")}>{children}</div>
+    </div>
+  );
+}
 
 /* ---- routing to an item's allocated field -------------------------------
    Moving an item to another group from its menu lands keyboard focus back on
@@ -105,7 +136,7 @@ function useBudgetDrag(month, dispatch) {
     overItemAt: (groupId, targetId) => { if (item) setOverItem({ groupId, targetId }); },
     dropGroup: (targetId) => {
       if (group && targetId && group !== targetId) {
-        dispatch({ type: "reorderGroup", month, groupId: group, targetId, after: !!(overGroup && overGroup.after) });
+        dispatch({ type: "swapGroups", month, groupId: group, targetId });
       }
       endGroup();
     },
@@ -256,7 +287,6 @@ function EntriesDrawer({ item, group, currency, dispatch, month }) {
               ) : (
                 <MoneyInput value={a.amount} currency={currency} col="entryAmount" label="Amount spent" onCommit={(v) => dispatch({ type: "updateActual", month, groupId: group.id, itemId: item.id, id: a.id, patch: { amount: v } })} />
               )}
-              <div className="col-diff" />
               <div className="entry-action-cell">
                 <button className="icon-btn subtle" aria-label={`Remove ${a.name ? `"${a.name}"` : "unnamed"} ${refund ? "refund" : "entry"} of ${fmt(currency, a.amount)} from ${item.name}`} title={refund ? "Remove refund" : "Remove entry"} onClick={() => remove(a)}><Icons.x size={14} /></button>
               </div>
@@ -277,10 +307,7 @@ function EntriesDrawer({ item, group, currency, dispatch, month }) {
           <input ref={amtRef} className="minput entry-amount-input" aria-label="Amount spent" inputMode="text" value={amt} onChange={(e) => setAmt(e.target.value)} placeholder={`${currency}0.00`} onKeyDown={(e) => e.key === "Enter" && add()} />
           {amtPreview !== null && <FieldChip tight>= {fmt(currency, amtPreview)}</FieldChip>}
         </div>
-        {/* Add sits in the actions column, under the entries' remove buttons:
-            the Difference column is the one that disappears on narrow windows,
-            and a button that vanishes with it is a button you cannot press. */}
-        <div className="col-diff" />
+        {/* Add sits in the actions column, under the entries' remove buttons. */}
         <div className="entry-action-cell">
           <button className="btn btn-sm btn-primary entry-add-btn" onClick={() => add()}><Icons.plus size={14} /> Add</button>
         </div>
@@ -346,57 +373,68 @@ function ItemRow({ item, group, currency, dispatch, month, accounts, open, onTog
         title="Drag to reorder, or onto another group to move it there in every month. Or focus this and press the up and down arrow keys"
         onGrab={() => setGrabbed(true)} onRelease={() => setGrabbed(false)} onMove={onMove} />
       <div className={cx("budget-row", "budget-row-item", open && "budget-row-open")}>
+        {/* Laid out as a group header is, with the funding account where the
+            header has its icon. */}
         <div className="item-name-cell">
-          {/* The title is on the wrapper because the field itself is an input:
-              it cannot ellipsis, so the full name has to be reachable some
-              other way (hover here, or scroll inside the field). Its second
-              line says what nothing on the row does: the name is the
-              category's, so a rename reaches every month, or asks first
-              when earlier months have it. */}
-          <span title={`${item.name}\n${item.inEarlierMonths ? "Renaming it asks whether earlier months change too" : "Renaming it renames it in every month"}`} className="item-name-wrap">
-            <TextInline key={nameKey} value={item.name} col="itemName" label="Item name" className="item-name-input"
-              onCommit={rename} />
-          </span>
           <div className="item-acct-cell">
             <AccountSelect value={item.account} accounts={accounts} label={`Funding account for ${item.name}`} onChange={(a) => dispatch({ type: "setItemAccount", month, groupId: group.id, itemId: item.id, account: a })} />
           </div>
+          <div className="group-name-col">
+            {/* The title is on the wrapper because the field itself is an input:
+                it cannot ellipsis, so the full name has to be reachable some
+                other way (hover here, or scroll inside the field). Its second
+                line says what nothing on the row does: the name is the
+                category's, so a rename reaches every month, or asks first
+                when earlier months have it. */}
+            <div className="item-name-line">
+              <span title={`${item.name}\n${item.inEarlierMonths ? "Renaming it asks whether earlier months change too" : "Renaming it renames it in every month"}`} className="item-name-wrap">
+                <TextInline key={nameKey} value={item.name} col="itemName" label="Item name" className="item-name-input group-name-input"
+                  autosize onCommit={rename} />
+              </span>
+              <span className="item-spend-count" title={`${item.actuals.length} spending ${item.actuals.length === 1 ? "entry" : "entries"}`}>{item.actuals.length}</span>
+            </div>
+            <div className="item-bar-line">
+              <div className="group-bar"><MiniBar actual={actual} allocated={item.allocated} /></div>
+              {/* What is left of the plan, or by how much it was passed. */}
+              {item.allocated > 0 || actual > 0 ? (
+                <span className={cx("item-left num", actual > item.allocated + 0.001 && "is-over")}>
+                  {actual > item.allocated + 0.001
+                    ? `${fmt(currency, actual - item.allocated, { cents: false })} over`
+                    : `${fmt(currency, item.allocated - actual, { cents: false })} left`}
+                </span>
+              ) : null}
+            </div>
+          </div>
         </div>
-        <div id={allocFieldId(item.id)}>
-          <MoneyInput value={item.allocated} currency={currency} col="allocated" label={`Allocated for ${item.name}`}
-            onCommit={(v) => dispatch({ type: "updateAllocated", month, groupId: group.id, itemId: item.id, value: v })} />
+        {/* Actual over allocated, in one cell across the two money columns. */}
+        <div className="item-money">
+          {/* Named explicitly: read from its contents it announces as
+              "$120.00 3, button", which says nothing about which item it opens. */}
+          <button onClick={onToggle} title="View / add spending entries" aria-expanded={open}
+            aria-label={`${fmt(currency, actual)} spent on ${item.name} in ${item.actuals.length} ${item.actuals.length === 1 ? "entry" : "entries"}`}
+            className={cx("item-spend-btn", open && "is-open")}>
+            <span className={cx("num item-spend-amt", actual > item.allocated + 0.001 && "is-over")}>{fmt(currency, actual)}</span>
+          </button>
+          <div id={allocFieldId(item.id)}>
+            <MoneyInput value={item.allocated} currency={currency} col="allocated" label={`Allocated for ${item.name}`}
+              onCommit={(v) => dispatch({ type: "updateAllocated", month, groupId: group.id, itemId: item.id, value: v })} />
+          </div>
         </div>
-        {/* Named explicitly: read from its contents it announces as
-            "$120.00 3, button", which says nothing about which item it opens. */}
-        <button onClick={onToggle} title="View / add spending entries" aria-expanded={open}
-          aria-label={`${fmt(currency, actual)} spent on ${item.name} in ${item.actuals.length} ${item.actuals.length === 1 ? "entry" : "entries"}`}
-          className={cx("item-spend-btn", open && "is-open")}>
-          <span className="num item-spend-amt">{fmt(currency, actual)}</span>
-          <span className="item-spend-count">{item.actuals.length}</span>
-        </button>
-        <div className="col-diff item-diff-cell">
-          <DiffPill diff={diff} currency={currency} />
-          <MiniBar actual={actual} allocated={item.allocated} />
-        </div>
-        {/* Stacked, not side by side: the actions column is 78px wide and drops
-            to 68px on narrow windows. The two buttons are .compact (26px, no
-            gap) rather than the app's usual 30px .icon-btn, because at 30px the
-            stack (62px) out-measures the name+account column (57px) and grows
-            every item row by 5px. */}
-        <div className={cx("row-actions", "row-actions-stack", moveOpen && "is-open")}>
-          <button className="icon-btn compact" aria-label={`Delete item ${item.name} from this month`} title="Delete item (this month only)" onClick={() => setConfirmDelete(true)}><Icons.trash size={15} /></button>
+        <div className={cx("row-actions row-actions-column", moveOpen && "is-open")}>
+          <button className="icon-btn row-icon is-delete" aria-label={`Delete item ${item.name} from this month`} title="Delete item (this month only)" onClick={() => setConfirmDelete(true)}><Icons.trash size={16} /></button>
           {/* No aria-haspopup: its non-false values are all synonyms for menu,
               listbox, tree, grid or dialog (WAI-ARIA), and this disclosure
               reveals a labelled group of buttons, none of those. "true" is not
               the neutral option it looks like, it is the legacy synonym for
               "menu". The APG disclosure pattern is aria-expanded alone. */}
-          <button ref={moveBtnRef} className="icon-btn compact" disabled={otherGroups.length === 0}
+          <button ref={moveBtnRef} className="icon-btn row-icon is-move" disabled={otherGroups.length === 0}
             aria-expanded={moveOpen}
             aria-label={otherGroups.length === 0
               ? `Move ${item.name} to another group. Unavailable: no other group in this month.`
               : `Move ${item.name} to another group`}
             title={otherGroups.length === 0 ? "No other group to move this item to"
               : item.inEarlierMonths ? "Move to another group" : "Move to another group, in every month"}
-            onClick={() => setMoveOpen((o) => !o)}><Icons.move size={15} /></button>
+            onClick={() => setMoveOpen((o) => !o)}><Icons.move size={16} /></button>
           {moveOpen && (
             <MoveMenu anchorRef={moveBtnRef} groups={otherGroups} itemName={item.name} asks={item.inEarlierMonths}
               onPick={(toGroupId) => onMoveToGroup(toGroupId)}
@@ -405,7 +443,7 @@ function ItemRow({ item, group, currency, dispatch, month, accounts, open, onTog
         </div>
       </div>
       </div>
-      {open && <EntriesDrawer item={item} group={group} currency={currency} dispatch={dispatch} month={month} />}
+      <Collapse open={open}><EntriesDrawer item={item} group={group} currency={currency} dispatch={dispatch} month={month} /></Collapse>
       {renameAsk !== null && (
         <ChoiceDialog title="Rename in every month?" onClose={cancelRename}
           secondary={{ label: "Every month", onPick: () => answerRename("all") }}
@@ -519,6 +557,8 @@ function GroupCard({ group, groups, currency, dispatch, month, accounts, drag })
   const [confirmDelete, setConfirmDelete] = useState(false);
   const cardRef = useRef(null);
   const isDragging = drag.group === group.id;
+  // The group the dragged one would swap places with.
+  const isSwapTarget = !!drag.group && drag.group !== group.id && !!drag.overGroup && drag.overGroup.id === group.id;
   const [moveItemToGroup, moveQuestion] = useMoveItem(month, dispatch, groups);
   // A group takes its items and their spending with it - count both so the
   // confirm can say exactly what is about to go.
@@ -595,7 +635,7 @@ function GroupCard({ group, groups, currency, dispatch, month, accounts, drag })
     announce(`${group.name} moved to position ${groupIndex + dir + 1} of ${groups.length}.`);
   };
   return (
-    <div ref={cardRef} id={groupCardId(group.id)} className={cx("panel is-raised fade-in group-card", isDragging && "is-dragging")} draggable={grabbed}
+    <div ref={cardRef} id={groupCardId(group.id)} className={cx("panel is-raised fade-in group-card", group.isSavings && "is-savings", over && "is-over", isSwapTarget && "is-swap-target", isDragging && "is-dragging")} draggable={grabbed}
       onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; drag.startGroup(group.id); }}
       onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; const r = e.currentTarget.getBoundingClientRect(); drag.overGroupAt(group.id, e.clientY > r.top + r.height / 2); }}
       onDrop={(e) => { e.preventDefault(); drag.dropGroup(group.id); }}
@@ -605,31 +645,39 @@ function GroupCard({ group, groups, currency, dispatch, month, accounts, drag })
           bottom-left corner as well as its top-left one: a collapsed group
           renders nothing below its header. */}
       <DragHandle label={`Reorder group ${group.name}, ${groupIndex + 1} of ${groups.length}`}
-        className={cx("drag-handle-group group-head-handle", over && "is-over", group.collapsed && "is-collapsed")}
+        className={cx("drag-handle-group group-head-handle", over && "is-over", group.isSavings && "is-savings", group.collapsed && "is-collapsed")}
         onGrab={() => setGrabbed(true)} onRelease={() => setGrabbed(false)} onMove={moveGroup} />
       {/* .group-head is the page's one washed band: it makes a group header
           read as a header rather than as the darkest, and so apparently
           deepest, strip in its own card. A drop target still overrides it -
           that is a live drag affordance and has to win over a resting
           surface. */}
-      <div {...appendTargetProps} className={cx("budget-row group-head", over && "is-over", group.collapsed && "is-collapsed", appendHere && "is-append-target")}>
+      <div {...appendTargetProps} className={cx("budget-row group-head", over && "is-over", group.isSavings && "is-savings", group.collapsed && "is-collapsed", appendHere && "is-append-target")}>
         <div className="group-name-cell">
           <button className={cx("icon-btn group-toggle", group.collapsed && "is-collapsed")} aria-expanded={!group.collapsed} aria-label={group.collapsed ? `Expand ${group.name}` : `Collapse ${group.name}`} onClick={() => dispatch({ type: "toggleCollapse", month, groupId: group.id })}><Icons.down size={16} /></button>
-          <span title={group.name} className="group-name-wrap">
-            <TextInline value={group.name} col="groupName" label="Group name" onCommit={(v) => dispatch({ type: "renameGroup", month, groupId: group.id, name: v })} className="group-name-input" />
-          </span>
-          {group.isSavings && <span className="pill pill-neutral group-savings-pill"><Icons.plant size={12} /> Savings</span>}
+          <GroupIconPicker group={group} onChange={(patch) => dispatch({ type: "setGroupIcon", month, groupId: group.id, patch })} />
+          <div className="group-name-col">
+            <div className="group-name-line">
+              <span title={group.name} className="group-name-wrap">
+                <TextInline value={group.name} col="groupName" label="Group name" onCommit={(v) => dispatch({ type: "renameGroup", month, groupId: group.id, name: v })} className="group-name-input" />
+              </span>
+            </div>
+            <div className="group-bar"><MiniBar actual={actual} allocated={alloc} /></div>
+          </div>
         </div>
-        <div className="num group-alloc">{fmt(currency, alloc, { cents: false })}</div>
-        <div className={cx("num group-actual", over && "is-over")}>{fmt(currency, actual, { cents: false })}</div>
-        <div className="col-diff group-diff-cell"><DiffPill diff={diff} currency={currency} /></div>
-        <div className="row-actions row-actions-end">
-          <button className="icon-btn" aria-label={group.isSavings ? `Unmark ${group.name} as a savings group` : `Mark ${group.name} as a savings group`} title={group.isSavings ? "Unmark as savings" : "Mark as savings group"} onClick={() => dispatch({ type: "setSavings", month, groupId: group.id, value: !group.isSavings })}><Icons.plant size={15} /></button>
-          <button className="icon-btn" aria-label={`Delete group ${group.name} from this month`} title="Delete group (this month only)" onClick={() => setConfirmDelete(true)}><Icons.trash size={15} /></button>
+        {/* One figure over the other, across the two money columns the items
+            below still keep apart: what was spent, and what was allocated. */}
+        <div className="group-money">
+          <div className={cx("num group-actual", over && "is-over")} title="Actual">{fmt(currency, actual, { cents: false })}</div>
+          <div className="num group-alloc" title="Allocated"><span className="sr-only">Allocated </span>{fmt(currency, alloc, { cents: false })}</div>
+        </div>
+        <div className="row-actions row-actions-column">
+          <button className={cx("icon-btn row-icon is-savings", group.isSavings && "is-on")} aria-pressed={group.isSavings} aria-label={group.isSavings ? `Unmark ${group.name} as a savings group` : `Mark ${group.name} as a savings group`} title={group.isSavings ? "Unmark as savings" : "Mark as savings group"} onClick={() => dispatch({ type: "setSavings", month, groupId: group.id, value: !group.isSavings })}><Icons.plant size={16} /></button>
+          <button className="icon-btn row-icon is-delete" aria-label={`Delete group ${group.name} from this month`} title="Delete group (this month only)" onClick={() => setConfirmDelete(true)}><Icons.trash size={16} /></button>
         </div>
       </div>
       </div>
-      {!group.collapsed && (
+      <Collapse open={!group.collapsed}>
         <div>
           {group.items.length === 0 && !addingItem && (
             <div {...appendTargetProps} className={cx("group-empty", appendHere && "is-append-target")}>No items yet.</div>
@@ -654,7 +702,7 @@ function GroupCard({ group, groups, currency, dispatch, month, accounts, drag })
             </div>
           )}
         </div>
-      )}
+      </Collapse>
       {moveQuestion}
       {confirmDelete && (
         <ConfirmDialog title={`Delete "${group.name}"?`}
@@ -750,4 +798,4 @@ function NewMonthModal({ onClose, dispatch }) {
   );
 }
 
-export { GroupCard, NewMonthModal, useBudgetDrag, allocFieldId, focusAllocated };
+export { Collapse, GroupCard, NewMonthModal, useBudgetDrag, allocFieldId, focusAllocated };

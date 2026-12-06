@@ -148,6 +148,8 @@ app.whenReady().then(async () => {
       eq(fs.readFileSync(secrets.file, 'latin1').includes('bsk_'), false, 'the key is not on disk in the clear');
       eq(creds.readSaved(secrets).apiKey, KEY, 'it reads back');
       eq(creds.readSaved(secrets).names, {}, 'a file saved before names existed reads back with none');
+      fs.writeFileSync(secrets.file, secrets.crypto.encrypt(JSON.stringify({ apiKey: KEY, accounts: [], links: { '7': 'b1/a1', '8': ['b1/a2', 'b1/a3'] } })));
+      eq(creds.readSaved(secrets).links, { '7': ['b1/a1'], '8': ['b1/a2', 'b1/a3'] }, 'a file saved before pots (one key per account) reads back as a list of one');
       throws(() => creds.writeSaved({ ...secrets, crypto: fakeCrypto(false) }, { apiKey: KEY, accounts: [], links: {} }),
         'no keychain', 'nothing is written without a keychain');
       creds.clearSaved(secrets);
@@ -187,8 +189,16 @@ app.whenReady().then(async () => {
       st = sync.link('b1/a1', 7);
       eq(st.accounts.map((a) => a.linkedAccountId), [7, null], 'linked');
       st = sync.link('b1/a2', 7);
-      eq(st.accounts.map((a) => a.linkedAccountId), [null, 7], 'an account has one bank account');
+      eq(st.accounts.map((a) => a.linkedAccountId), [7, 7], 'two bank accounts (a bank\'s pots) can share one account');
+      const both = await sync.fetchRows(7, '2026-11');
+      eq([both.length, both.map((r) => r.rowIndex)], [2, [0, 1]], 'an account takes the rows of every bank account linked to it, numbered once');
+      const one = await sync.fetchRows(7, '2026-11', null, null, ['b1/a2']);
+      eq([one.length, api.last.a], [1, 'a2'], 'only the bank accounts named are read');
+      await rejects(sync.fetchRows(8, '2026-11', null, null, ['b1/a2']), 'not linked', 'a bank account linked to another account is not read for this one');
+      st = sync.link('b1/a2', 8);
+      eq(st.accounts.map((a) => a.linkedAccountId), [7, 8], 'linking a bank account elsewhere takes it from the first account only');
       st = sync.link('b1/a2', null);
+      st = sync.link('b1/a1', null);
       eq(st.accounts.map((a) => a.linkedAccountId), [null, null], 'unlinked');
       sync.link('b1/a1', 7);
 
@@ -294,7 +304,8 @@ app.whenReady().then(async () => {
         const r = fetchWindow(month, now);
         const w = syncMod.monthWindow(month, now);
         eq(w.to, today, `${tz}: the end is the local day`);
-        eq([w.from, w.to], [r.from, r.to], `${tz}: the main process and the sheet agree on the default window`);
+        eq([w.from, w.to], [r.from, r.max], `${tz}: the main process and the sheet agree on the window's start and its latest end`);
+        eq(syncMod.monthWindow(month, now, r.from, r.to).to, r.to, `${tz}: the sheet's default end is accepted`);
         eq(syncMod.monthWindow(month, now, r.from).from, r.from, `${tz}: the sheet's default start is accepted`);
         eq(syncMod.monthWindow(month, now, r.to).from, r.to, `${tz}: the sheet's latest start is accepted`);
         eq(syncMod.monthWindow(month, now, r.min).from, r.min, `${tz}: the sheet's earliest start is accepted`);
@@ -305,7 +316,7 @@ app.whenReady().then(async () => {
       const early = new Date(2026, 10, 27, 12, 0);
       eq(syncMod.monthWindow('2026-12', early), { earliest: '2026-11-01', from: '2026-11-27', to: '2026-11-27' },
         'a month not started yet: the default start is today, not its 1st');
-      eq(fetchWindow('2026-12', early), { min: '2026-11-01', from: '2026-11-27', to: '2026-11-27' }, 'and the sheet says the same');
+      eq(fetchWindow('2026-12', early), { min: '2026-11-01', from: '2026-11-27', to: '2026-11-27', max: '2026-11-27' }, 'and the sheet says the same');
       throws(() => syncMod.monthWindow('2026-12', early, '2026-12-01'), 'to 27 November 2026', 'a start after the end is refused');
     }
 

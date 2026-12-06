@@ -1,5 +1,5 @@
 /* ============================================================
-   Quick entry: the log-a-spend card at the top of Month Budget.
+   Quick entry: the log-a-spend card, in a panel opened from Month Budget.
 
    Its card is .panel-unclipped (controls.css), which exists solely for this
    screen: the suggestion list hangs off the name field and past the card's
@@ -7,18 +7,55 @@
    up last has to carry the bottom curve itself.
    ============================================================ */
 
-/* ---- the section head ----------------------------------------------------
-   Tighter than the default section-head gap: Income and Quick entry
-   are both low-stakes "money in / log a spend" strips ahead of the
-   real work surface, and reading as a pair says so. Allocations,
-   what the page is actually for, gets the generous gap instead. */
-.qe-head { margin-top: 20px; }
-
-/* The number is the live figure, so it reads as one: full ink at 600,
-   with the label staying muted beside it - same recipe as Income's
-   "Combined" figure. */
-.qe-count { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-12); color: var(--muted); }
-.qe-count-num { font-size: var(--text-14); font-weight: 600; color: var(--ink); }
+/* ---- the panel -----------------------------------------------------------
+   A drawer down the right edge, so the month stays in view beside it: the
+   veil is only a light dim, with no blur. */
+.sheet-veil:has(> .quick-sheet) { place-items: stretch end; background: rgba(0, 0, 0, 0.35); backdrop-filter: none; }
+.sheet.quick-sheet {
+  width: min(480px, 100vw); max-height: 100vh; height: 100vh;
+  border-width: 0 0 0 1px; border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+  animation: qe-slide .22s ease;
+  /* The new surfaces, for everything inside the drawer. */
+  --board: #13161f;
+  --raised: #13161f;
+  --well: #1b1e2b;
+  --rule: #272238;
+  --rule-faint: #222534;
+  --rule-strong: #33364a;
+}
+@keyframes qe-slide { from { transform: translateX(40px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .sheet.quick-sheet { animation: none; } }
+/* The drawer is the panel, so the card inside it gives up being one: the
+   fields and the recap sit straight on the drawer. */
+.quick-sheet .qe-card { background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+.quick-sheet .qe-fields { padding: 0; }
+.quick-sheet .qe-target { margin-top: var(--space-5); padding: 0; border: 0; background: transparent; }
+.quick-sheet .qe-target.is-orphaned { padding: var(--space-3) var(--space-4); border-radius: var(--radius-2xs); background: var(--breach-soft); }
+.quick-sheet .qe-recent { margin-top: var(--space-7); padding-top: var(--space-4); border-top: 1px solid var(--rule); background: transparent; }
+.quick-sheet .qe-recent-head, .quick-sheet .qe-recent-row { padding-left: 0; padding-right: 0; }
+/* One field to a row: the two halves dissolve, so the date, the name, where it
+   goes, the note, the amount and the button all stack down the drawer. */
+.quick-sheet .qe-fields { flex-direction: column; align-items: stretch; gap: var(--space-4); }
+.quick-sheet .qe-half { display: contents; }
+.quick-sheet .qe-fields .qe-field, .quick-sheet .qe-fields .qe-name-wrap, .quick-sheet .qe-fields .qe-amt-cell,
+.quick-sheet .qe-fields .qe-log-btn { flex: none; width: 100%; }
+/* The date is a short field: its label on the left, the field on the right with
+   the space between, so it is not stretched across the drawer. */
+.quick-sheet .qe-date-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); }
+.qe-label { flex: none; width: 84px; font-size: var(--text-13); color: var(--muted); }
+/* A label on the left and its field filling the rest of the row. */
+.quick-sheet .qe-row { display: flex; align-items: center; gap: var(--space-5); }
+.quick-sheet .qe-row > :not(.qe-label) { flex: 1 1 0; min-width: 0; width: auto; }
+.quick-sheet .qe-date-row .qe-label { width: auto; }
+.quick-sheet .qe-date-row .day { width: 140px; flex: none; }
+.quick-sheet .qe-amt-cell { height: 36px; }
+.quick-sheet .qe-field { height: 36px; }
+.quick-sheet .qe-log-btn { height: 36px; padding-left: var(--space-7); padding-right: var(--space-7); }
+.quick-sheet .qe-field.tray { border-color: var(--rule-strong); }
+.quick-sheet .qe-recent-row { grid-template-columns: 52px minmax(0, 1fr) minmax(0, 0.9fr) 78px 30px; gap: var(--space-3); }
+.qe-head-id { margin-right: auto; }
+.qe-head-title { font-weight: 600; font-size: var(--text-16); }
+.qe-head-sub { font-size: var(--text-12); color: var(--muted); }
 
 /* The empty state - shown when the month has no items at all, so there is
    nothing to file a spend under - is EmptyState's inline size and needs
@@ -162,3 +199,24 @@
   border-radius: var(--radius-pill); padding: 2px 9px;
 }
 .qe-recent-amt { font-size: var(--text-13); text-align: right; }
+
+/* ---- the income panel (IncomePanel.jsx) ---------------------------------- */
+.inc-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.inc-form .qe-log-btn { width: 100%; }
+.inc-who { cursor: pointer; font-family: inherit; color: var(--ink); }
+.inc-list { margin-top: var(--space-7); padding-top: var(--space-4); border-top: 1px solid var(--rule); }
+.inc-list-head { margin-bottom: var(--space-2); }
+.inc-row {
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 96px 30px;
+  align-items: center; gap: var(--space-3); padding: var(--space-3) 0;
+}
+.inc-row + .inc-row { border-top: 1px solid var(--rule-faint); }
+
+/* The how-to in the drawer's footer, a bullet to a tip. */
+.qe-intro { margin: 0; padding-left: var(--space-6); font-size: var(--text-12); line-height: 1.9; color: var(--muted); }
+.qe-intro li::marker { color: var(--faint); }
+.qe-intro li + li { margin-top: var(--space-2); }
+.qe-intro kbd {
+  display: inline-block; min-width: 18px; padding: 0 5px; border: 1px solid var(--rule-strong); border-radius: 5px;
+  font: inherit; font-size: var(--text-11); line-height: 17px; text-align: center; color: var(--ink-2); background: var(--well);
+}

@@ -16,9 +16,9 @@ import { api, can } from './lib/api.js';
 /* The longest name a bank account takes; main/bank/sync.ts NAME_MAX. */
 const NAME_MAX = 60;
 
-function Row({ title, sub, children }) {
+function Row({ title, sub, className = "", children }) {
   return (
-    <div className="set-row set-item">
+    <div className={`set-row set-item ${className}`}>
       <div>
         <div className="set-title">{title}</div>
         {sub && <div className="set-sub">{sub}</div>}
@@ -49,11 +49,9 @@ function KeyForm({ hasKey, onSaved, toast }) {
       <input className="tinput" type="password" value={key} onChange={(e) => setKey(e.target.value)}
         placeholder={hasKey ? "Paste a new key to replace the saved one" : "bsk_…"} aria-label="BankSync API key"
         spellCheck={false} autoComplete="off" />
-      <div className="bank-actions">
-        <button className="btn btn-primary" onClick={save} disabled={busy || !key.trim()}>
-          {busy ? "Checking…" : "Save key"}
-        </button>
-      </div>
+      <button className="btn btn-primary" onClick={save} disabled={busy || !key.trim()}>
+        {busy ? "Checking…" : "Save key"}
+      </button>
     </div>
   );
 }
@@ -105,8 +103,8 @@ function BankConnectionSection({ accounts, toast }) {
             <KeyForm hasKey={status.hasKey} onSaved={setStatus} toast={toast} />
           </Row>
           {status.hasKey && (
-            <Row title="Which account is which"
-              sub="Each bank account fetches into the account you choose. Click a name to rename it; clear it to go back to BankSync's. BankSync refreshes UK banks about once a day.">
+            <Row title="Which account is which" className="bank-which"
+              sub="Each bank account fetches into the account you choose, and several can share one, such as the pots a bank splits your money into. Click a name to rename it; clear it to go back to BankSync's. BankSync refreshes UK banks about once a day.">
               <div className="bank-links">
                 {status.accounts.length === 0 && <span className="set-sub">BankSync shows no accounts. Connect a bank there, then refresh.</span>}
                 {status.accounts.map((a) => (

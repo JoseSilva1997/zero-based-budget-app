@@ -346,9 +346,13 @@ select.merge-select { width: 100%; }
 }
 
 /* ---- bank connection (renderer/BankConnection.jsx) ---------------------- */
-.bank-form { display: flex; flex-direction: column; gap: var(--space-4); width: 100%; max-width: 420px; }
-.bank-form .tinput { border: 1px solid var(--rule); border-radius: var(--radius-2xs); padding: var(--space-3) var(--space-4); width: 100%; }
+.bank-form { display: flex; align-items: center; gap: var(--space-3); width: 420px; max-width: 100%; }
+.bank-form .tinput { border: 1px solid var(--rule); border-radius: var(--radius-2xs); padding: var(--space-3) var(--space-4); flex: 1; min-width: 0; }
+.bank-form .btn { flex: none; }
 .bank-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+/* The account list runs much taller than its title and prose, so those sit at
+   the row's top, beside the first account, instead of halfway down. */
+.set-row.set-item.bank-which { align-items: start; }
 .bank-links { display: flex; flex-direction: column; min-width: 340px; }
 /* One bank account per line, a Ghost Rule between lines: rows that already
    name themselves. */

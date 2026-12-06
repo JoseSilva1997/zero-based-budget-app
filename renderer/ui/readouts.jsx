@@ -76,10 +76,8 @@ function MiniBar({ actual, allocated }) {
   const pct = allocated > 0 ? Math.min(actual / allocated, 1) : (actual > 0 ? 1 : 0);
   const over = actual > allocated + 0.001;
   // Beside an item row a DiffPill says "over" in words, but in the Wallet
-  // the bar stands alone, so it has to say it itself: a name for screen readers,
-  // and a hatch for anyone who cannot tell the breach red from the per-theme
-  // accent fill by colour alone. A bar that is over is always full, so the
-  // stripes never stretch out of shape.
+  // the bar stands alone, so it has to say it itself, in a name for screen
+  // readers.
   const share = allocated > 0 ? actual / allocated : (actual > 0 ? 1 : 0);
   const label = allocated > 0
     ? `${Math.round(share * 100)}% of the budget used${over ? ", over budget" : ""}`

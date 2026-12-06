@@ -15,6 +15,7 @@ import { userDataDir } from './paths';
 
 export type MenuCommand =
   | 'newMonth'
+  | 'quickEntry'
   | 'prevMonth'
   | 'nextMonth'
   | 'backupNow'
@@ -40,6 +41,7 @@ type Accelerator = {
 
 const ACCELERATORS: Accelerator[] = [
   { group: 'Actions', label: 'New Month…', accelerator: 'CmdOrCtrl+N', command: 'newMonth' },
+  { group: 'Actions', label: 'Quick Entry…', accelerator: 'CmdOrCtrl+E', command: 'quickEntry' },
   { group: 'Actions', label: 'Back Up Now', accelerator: 'CmdOrCtrl+S', command: 'backupNow' },
   { group: 'Actions', label: 'Find…', accelerator: 'CmdOrCtrl+F', command: 'openFind' },
   { group: 'Navigation', label: 'Dashboard', accelerator: 'CmdOrCtrl+1', command: 'goDashboard' },
@@ -85,6 +87,7 @@ export function buildAppMenu(): void {
       label: '&File',
       submenu: [
         item('newMonth'),
+        item('quickEntry'),
         { type: 'separator' },
         item('backupNow'),
         {

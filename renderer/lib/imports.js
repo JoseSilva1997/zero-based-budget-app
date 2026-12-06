@@ -9,18 +9,34 @@
    ============================================================ */
 import { MONTH_NAMES, daysInMonth, prevMonthId } from "./dates.js";
 
-/** The dates Fetch from bank offers for a "YYYY-MM" month: it ends on the
- *  month's last day or today (the local day), whichever is sooner ('to'); it
- *  starts on the month's 1st, or on 'to' for a month not started yet
- *  ('from'), and may reach back to the 1st of the month before ('min'). The
- *  same window main/bank/sync.ts monthWindow checks. */
-export function fetchWindow(monthId, today = new Date()) {
+/** The dates Fetch from bank offers for a "YYYY-MM" month. The latest it can
+ *  reach is the month's last day or today (the local day), whichever is sooner
+ *  ('max'). The end starts on the month's last Friday, or on 'max' if that is
+ *  sooner ('to'); the start on the month's 1st, or on 'max' for a month not
+ *  started yet ('from'), and may reach back to the 1st of the month before
+ *  ('min'). The same limits main/bank/sync.ts monthWindow checks.
+ *
+ *  'period' is the days the month counts ({ from, to }). When given, the
+ *  start and end begin on those, held inside the limits above. */
+export function fetchWindow(monthId, today = new Date(), period = null) {
   const pad = (n) => String(n).padStart(2, "0");
-  const last = `${monthId}-${pad(daysInMonth(monthId))}`;
+  const days = daysInMonth(monthId);
+  const last = `${monthId}-${pad(days)}`;
   const now = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
-  const to = last < now ? last : now;
+  const max = last < now ? last : now;
+  const [y, m] = monthId.split("-").map(Number);
+  // getDay: Sunday 0 ... Friday 5.
+  const friday = `${monthId}-${pad(days - ((new Date(y, m - 1, days).getDay() + 2) % 7))}`;
   const first = `${monthId}-01`;
-  return { min: `${prevMonthId(monthId)}-01`, from: first < to ? first : to, to };
+  const min = `${prevMonthId(monthId)}-01`;
+  const within = (d, lo, hi) => (d < lo ? lo : d > hi ? hi : d);
+  let from = first < max ? first : max;
+  let to = friday < max ? friday : max;
+  if (period && period.from && period.to) {
+    from = within(period.from, min, max);
+    to = within(period.to, from, max);
+  }
+  return { min, from, to, max };
 }
 
 /** A row waiting on a category. Its chip is only a warning (on a first
