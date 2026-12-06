@@ -10,7 +10,10 @@
        scrollWidth is not over its clientWidth);
      - a name too long for the row grows up to the figures and no further,
        and ends in an ellipsis rather than a hard clip;
-     - an item's entry-count badge stays right after its name.
+     - an item's entry-count badge stays right after its name;
+     - the small controls are at least 24px tall (WCAG 2.2, 2.5.8): an item's
+       allocation field, without the item row growing; the top bar's From and
+       To date buttons and the month's "…" button; the Import panel's dates.
 
    The store is stubbed: GroupCard reads only its toast from it.
 
@@ -33,6 +36,15 @@ function assert(cond, msg) {
 
 const STORE_STUB = `export const useStore = () => ({ toast() {}, reusableItems: [], state: {}, getMonth() { return null; } });`;
 
+/* The item row's height, measured before the allocation field was raised to
+   24px; raising it must not grow the row. The row-actions column (two 24px
+   icons) sets it, not --row-h: 52px of content plus 10px padding each side. */
+const ROW_H = 72;
+
+/* The class list main.jsx's DayPicker gives its button. The suite draws the
+   top bar's dates with it, since main.jsx mounts the whole app on import. */
+const DAY_PICKER_BTN = 'btn btn-sm btn-ghost day-picker-btn';
+
 const LONG = 'Weekend trips, the camper van, campsites and ferry crossings to the islands';
 
 const PAGE_SUITE = /* js */ `
@@ -40,6 +52,8 @@ import { createElement as h } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { GroupCard } from './renderer/MonthGroups.jsx';
+import { MonthMoreMenu } from './renderer/MonthMenu.jsx';
+import { DatePick } from './renderer/ui/datepick.jsx';
 
 const results = [];
 const check = (name, cond, msg) => results.push({ name, ok: !!cond, msg: cond ? '' : (msg || '') });
@@ -115,6 +129,42 @@ window.__runTests = async () => {
   const rights = [...card.querySelectorAll('.group-money, .item-money')].map((el) => Math.round(rect(el).right));
   check('the figures keep one right edge', rights.every((r) => Math.abs(r - rights[0]) <= 12), rights.join(', '));
 
+  /* Targets: every small control here is at least 24px tall (WCAG 2.2,
+     2.5.8), and the item rows hold their height while the allocation field
+     grows to it. */
+  const TARGET = 24;
+  const tall = (name, el) => {
+    const r = el && rect(el);
+    check(name + ' is at least ' + TARGET + 'px tall', !!r && r.height >= TARGET, r ? 'height ' + r.height : 'not found');
+  };
+  const alloc = document.querySelector('input[aria-label="Allocated for Rent"]');
+  tall("an item row's allocation field", alloc);
+  const rowHeights = [...document.querySelectorAll('.item-row-main')].map((el) => rect(el).height);
+  check('every item row is ${ROW_H}px tall', rowHeights.length > 0 && rowHeights.every((h) => Math.abs(h - ${ROW_H}) < 0.5), rowHeights.join(', '));
+
+  /* The top bar's month period, marked up as main.jsx's DayPicker draws it
+     (the Node side checks main.jsx still uses these classes), the month's
+     "…" button, and the Import panel's DatePick. */
+  const bar = document.createElement('div');
+  document.body.appendChild(bar);
+  flushSync(() => createRoot(bar).render(h('div', { className: 'topbar' },
+    h('div', { className: 'month-nav' },
+      h('div', { className: 'month-period' },
+        h('span', null, 'From'),
+        h('span', { className: 'day-picker' }, h('button', { type: 'button', className: ${JSON.stringify(DAY_PICKER_BTN)}, 'aria-label': 'Counts from' }, '1 Dec')),
+        h('span', null, 'to'),
+        h('span', { className: 'day-picker' }, h('button', { type: 'button', className: ${JSON.stringify(DAY_PICKER_BTN)}, 'aria-label': 'Counts to' }, '31 Dec'))),
+      h(MonthMoreMenu, { label: { yr: '2026', mo: 'December' }, canDelete: true, onDelete: () => {} })),
+    h('div', { className: 'upload-bank-when' },
+      h(DatePick, { label: 'Fetch from', value: '2026-11-01', onPick: () => {} }),
+      h(DatePick, { label: 'Fetch to', value: '2026-11-28', onPick: () => {} })))));
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  tall('the From date button', bar.querySelector('[aria-label="Counts from"]'));
+  tall('the To date button', bar.querySelector('[aria-label="Counts to"]'));
+  tall('the month "…" button', bar.querySelector('button[aria-label="More month actions"]'));
+  tall("the Import panel's Fetch from button", bar.querySelector('button[title="Fetch from"]'));
+  tall("the Import panel's Fetch to button", bar.querySelector('button[title="Fetch to"]'));
+
   return results;
 };
 `;
@@ -125,6 +175,8 @@ app.whenReady().then(async () => {
   try {
     fs.rmSync(outDir, { recursive: true, force: true });
     fs.mkdirSync(outDir, { recursive: true });
+    const mainJsx = fs.readFileSync(path.join(root, 'renderer/main.jsx'), 'utf8');
+    assert(mainJsx.includes(`className="${DAY_PICKER_BTN}"`), `main.jsx's DayPicker no longer uses className="${DAY_PICKER_BTN}"; update the suite's copy`);
     await esbuild.build({
       stdin: { contents: PAGE_SUITE, resolveDir: root, loader: 'jsx', sourcefile: 'suite.jsx' },
       bundle: true,

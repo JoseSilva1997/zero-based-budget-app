@@ -125,7 +125,10 @@
 .item-money { display: flex; flex-direction: column; align-items: flex-end; min-width: 0; }
 .item-money .item-spend-btn { padding-top: 1px; padding-bottom: 1px; }
 .item-money .field-wrap { width: 120px; justify-content: flex-end; }
-.item-money .minput { font-size: var(--text-12); color: var(--muted); padding: 1px 9px; }
+/* 24px tall, the smallest target WCAG 2.2 allows (2.5.8). The column then
+   comes to 49px, still under the 52px of the row-actions column beside it,
+   so the row keeps its height. */
+.item-money .minput { height: 24px; font-size: var(--text-12); color: var(--muted); padding: 0 9px; }
 .item-money .minput:focus { color: var(--ink); }
 .item-spend-count {
   font-size: var(--text-10); color: var(--faint); background: var(--well);

@@ -273,7 +273,9 @@ button.brand-mark:hover .brand-mark-chev, button.brand-mark:focus-visible .brand
    arrow. */
 .month-period { gap: var(--space-3); color: var(--muted); font-size: var(--text-13); }
 .day-picker { position: relative; display: inline-flex; }
-.btn.day-picker-btn { width: 68px; font-variant-numeric: tabular-nums; padding: 3px var(--space-3); color: var(--ink); border-color: var(--rule); border-radius: var(--radius-3xs); background: var(--raised); }
+/* min-height: the 3px padding alone left it 23px, under WCAG 2.2's 24px
+   target (2.5.8). */
+.btn.day-picker-btn { width: 68px; min-height: 24px; font-variant-numeric: tabular-nums; padding: 3px var(--space-3); color: var(--ink); border-color: var(--rule); border-radius: var(--radius-3xs); background: var(--raised); }
 /* Under its button and unseen, so the calendar opens from there. */
 .day-picker-input { position: absolute; inset: 0; width: 100%; opacity: 0; pointer-events: none; color-scheme: dark; }
 .page-sub { color: var(--muted); font-size: var(--text-14); margin-top: 4px; }
