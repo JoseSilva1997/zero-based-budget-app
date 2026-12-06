@@ -15,7 +15,9 @@ import { userDataDir } from './paths';
 
 export type MenuCommand =
   | 'newMonth'
-  | 'quickEntry'
+  | 'addSpend'
+  | 'addIncome'
+  | 'importTransactions'
   | 'prevMonth'
   | 'nextMonth'
   | 'backupNow'
@@ -41,7 +43,11 @@ type Accelerator = {
 
 const ACCELERATORS: Accelerator[] = [
   { group: 'Actions', label: 'New Month…', accelerator: 'CmdOrCtrl+N', command: 'newMonth' },
-  { group: 'Actions', label: 'Quick Entry…', accelerator: 'CmdOrCtrl+E', command: 'quickEntry' },
+  // The month's three panels. Each opens on Month Budget from any tab;
+  // Import does nothing in a build without the import bridge.
+  { group: 'Actions', label: 'Add Spend…', accelerator: 'CmdOrCtrl+E', command: 'addSpend' },
+  { group: 'Actions', label: 'Add Income…', accelerator: 'CmdOrCtrl+I', command: 'addIncome' },
+  { group: 'Actions', label: 'Import…', accelerator: 'CmdOrCtrl+U', command: 'importTransactions' },
   { group: 'Actions', label: 'Back Up Now', accelerator: 'CmdOrCtrl+S', command: 'backupNow' },
   { group: 'Actions', label: 'Find…', accelerator: 'CmdOrCtrl+F', command: 'openFind' },
   { group: 'Navigation', label: 'Dashboard', accelerator: 'CmdOrCtrl+1', command: 'goDashboard' },
@@ -87,7 +93,9 @@ export function buildAppMenu(): void {
       label: '&File',
       submenu: [
         item('newMonth'),
-        item('quickEntry'),
+        item('addSpend'),
+        item('addIncome'),
+        item('importTransactions'),
         { type: 'separator' },
         item('backupNow'),
         {

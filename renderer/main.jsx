@@ -40,14 +40,13 @@ function DayPicker({ label, value, min, max, onPick }) {
   );
 }
 
-function MonthBudgetScreen({ state, dispatch, currency, onNewMonth, quickOpen, setQuickOpen }) {
+function MonthBudgetScreen({ state, dispatch, currency, onNewMonth, panel, setPanel }) {
   const mid = state.activeMonth;
   const mo = state.months[mid];
   const lbl = monthLabel(mid);
   const idx = state.order.indexOf(mid);
-  const [incomeOpen, setIncomeOpen] = useState(false);
   const [walletOpen, setWalletOpen] = useState(false);
-  const [uploadOpen, setUploadOpen] = useState(false);
+  const closePanel = () => setPanel(null);
   // Deleting the last remaining month would leave the budget screen with
   // nothing to show, and the delete needs the desktop bridge to exist at all.
   const canDeleteMonth = state.order.length > 1 && can("monthDelete");
@@ -93,8 +92,8 @@ function MonthBudgetScreen({ state, dispatch, currency, onNewMonth, quickOpen, s
         </div>
       </div>
 
-      <MonthBar mo={mo} members={state.settings.members} currency={currency} onIncome={() => setIncomeOpen(true)} onSpend={() => setQuickOpen(true)}
-        onUpload={can("importReview") ? () => setUploadOpen(true) : null} />
+      <MonthBar mo={mo} members={state.settings.members} currency={currency} onIncome={() => setPanel("income")} onSpend={() => setPanel("spend")}
+        onUpload={can("importReview") ? () => setPanel("upload") : null} />
 
       <Section title="Allocations" className="allocations-head">
         <AddGroupControl key={mid} month={mid} dispatch={dispatch} />
@@ -125,9 +124,9 @@ function MonthBudgetScreen({ state, dispatch, currency, onNewMonth, quickOpen, s
         </EmptyState>
       )}
 
-      {incomeOpen && <IncomeSheet mo={mo} month={mid} currency={currency} members={state.settings.members} dispatch={dispatch} onClose={() => setIncomeOpen(false)} />}
-      {quickOpen && <QuickEntrySheet mo={mo} month={mid} currency={currency} dispatch={dispatch} onClose={() => setQuickOpen(false)} />}
-      {uploadOpen && <UploadSheet month={mid} period={mo.period} currency={currency} onClose={() => setUploadOpen(false)} />}
+      {panel === "income" && <IncomeSheet mo={mo} month={mid} currency={currency} members={state.settings.members} dispatch={dispatch} onClose={closePanel} />}
+      {panel === "spend" && <QuickEntrySheet mo={mo} month={mid} currency={currency} dispatch={dispatch} onClose={closePanel} />}
+      {panel === "upload" && can("importReview") && <UploadSheet month={mid} period={mo.period} currency={currency} onClose={closePanel} />}
 
       {walletOpen && <WalletSheet mo={mo} accounts={state.settings.accounts} members={state.settings.members} currency={currency} month={mid} onClose={() => setWalletOpen(false)} />}
 
@@ -198,9 +197,12 @@ function App() {
   const [settingsVisit, setSettingsVisit] = useState(0);
   const goTo = (id) => { setTab(id); if (id === "settings") setSettingsVisit((v) => v + 1); };
   const [newMonth, setNewMonth] = useState(false);
-  // The quick entry drawer. Held here so its shortcut can open it from any tab.
-  const [quickOpen, setQuickOpen] = useState(false);
-  useEffect(() => { if (tab !== "budget") setQuickOpen(false); }, [tab]);
+  // The panel open over Month Budget: "spend", "income", "upload" or null.
+  // Held here, as one value, so the menu can open any of them from any tab
+  // and only one is ever open. Leaving the tab closes it.
+  const [panel, setPanel] = useState(null);
+  useEffect(() => { if (tab !== "budget") setPanel(null); }, [tab]);
+  const openPanel = (id) => { setTab("budget"); setPanel(id); };
   // find: `token` bumps on every Ctrl+F so an already-open bar re-selects.
   const [find, setFind] = useState({ open: false, token: 0 });
   // Menu handlers are registered once; they read live state through this ref
@@ -215,7 +217,10 @@ function App() {
     return api.onMenuCommand((command) => {
       switch (command) {
         case "newMonth": setNewMonth(true); break;
-        case "quickEntry": setTab("budget"); setQuickOpen(true); break;
+        case "addSpend": openPanel("spend"); break;
+        case "addIncome": openPanel("income"); break;
+        // Only where the bridge can import; anywhere else the item does nothing.
+        case "importTransactions": if (can("importReview")) openPanel("upload"); break;
         case "openFind": setFind((f) => ({ open: true, token: f.token + 1 })); break;
         case "goDashboard": setTab("dashboard"); break;
         case "goBudget": setTab("budget"); break;
@@ -337,7 +342,7 @@ function App() {
       <main className="main">
         <div className="main-inner">
           {tab === "dashboard" && <DashboardScreen currency={currency} onOpenMonth={(id) => { dispatch({ type: "setActive", id }); setTab("budget"); }} />}
-          {tab === "budget" && <MonthBudgetScreen state={state} dispatch={dispatch} currency={currency} onNewMonth={() => setNewMonth(true)} quickOpen={quickOpen} setQuickOpen={setQuickOpen} />}
+          {tab === "budget" && <MonthBudgetScreen state={state} dispatch={dispatch} currency={currency} onNewMonth={() => setNewMonth(true)} panel={panel} setPanel={setPanel} />}
           {tab === "history" && <HistoryScreen currency={currency} onOpenMonth={(id) => { dispatch({ type: "setActive", id }); setTab("budget"); }} />}
           {tab === "settings" && <SettingsScreen key={settingsVisit} state={state} dispatch={dispatch} currency={currency} toast={toast} />}
         </div>

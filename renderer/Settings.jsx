@@ -28,9 +28,9 @@ const IN_APP_SHORTCUTS = [
   { group: "Find", label: "Previous match", keys: ["Shift", "Enter"] },
   { group: "Find", label: "Next / previous match", keys: ["↓", "↑"], alt: true },
   { group: "Find", label: "Close find", keys: ["Esc"] },
-  { group: "Quick entry", label: "Move through the suggestions", keys: ["↓", "↑"], alt: true },
-  { group: "Quick entry", label: "Pick the highlighted suggestion, or log the entry", keys: ["Enter"] },
-  { group: "Quick entry", label: "Close the suggestion list", keys: ["Esc"] },
+  { group: "Add spend", label: "Move through the suggestions", keys: ["↓", "↑"], alt: true },
+  { group: "Add spend", label: "Pick the highlighted suggestion, or add the entry", keys: ["Enter"] },
+  { group: "Add spend", label: "Close the suggestion list", keys: ["Esc"] },
   { group: "Dialogs", label: "Close the Wallet, a dialog or a modal", keys: ["Esc"] },
 ];
 
@@ -50,7 +50,7 @@ function Keys({ keys, alt }) {
 
 /* Fixed group order, so the section reads the same however the menu list
    happens to arrive from the main process. Anything unlisted follows, by name. */
-const GROUP_ORDER = ["Actions", "Navigation", "Editing the budget", "Quick entry", "Find", "Dialogs"];
+const GROUP_ORDER = ["Actions", "Navigation", "Editing the budget", "Add spend", "Find", "Dialogs"];
 
 function groupByTitle(rows) {
   const out = [];

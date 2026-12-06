@@ -132,7 +132,7 @@ function Kpis({ mo, members = [], currency, income, alloc, actual, left, over, o
           : alloc > 0 ? <span className="kpi-chip">{share(actual, alloc)}% of plan</span> : null}
         foot={
           <span className="kpi-actions">
-            <button type="button" className="btn btn-sm kpi-add" onClick={onSpend} aria-label="Add spend" title="Log spending in this month"><Icons.plus size={14} /><span className="kpi-btn-label">Add spend</span></button>
+            <button type="button" className="btn btn-sm kpi-add" onClick={onSpend} aria-label="Add spend" title="Add spending to this month"><Icons.plus size={14} /><span className="kpi-btn-label">Add spend</span></button>
             {onUpload && (
               <button type="button" className="btn btn-sm kpi-add" onClick={onUpload} aria-label="Import" title="Import a bank statement into this month">
                 <Icons.upload size={14} /><span className="kpi-btn-label">Import</span>

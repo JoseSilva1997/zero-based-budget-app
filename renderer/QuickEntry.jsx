@@ -1,7 +1,8 @@
 /* ============================================================
-   Quick entry - one central place to log spending for the whole month.
+   Add spend - one central place to add spending for the whole month.
+   (The file keeps its older name, QuickEntry; the app calls it Add spend.)
 
-   Type what the bank statement says: names logged before are offered back, and
+   Type what the bank statement says: names used before are offered back, and
    a chosen one already knows which budget item it belongs to, so a statement
    can be worked top to bottom without opening each item's drawer in turn. A
    name with no history needs its item picked once, and is suggested from then
@@ -134,7 +135,7 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
   // 'dateOverride' is for Enter pressed in the date field itself, whose new
   // value is not in 'date' yet. Missing pieces focus the field that is missing rather
   // than failing silently.
-  /* A logged entry clears six fields at once so the next statement line can be
+  /* An added entry clears six fields at once so the next statement line can be
      typed straight away, which means a refused write would take all six with
      it. They are cleared optimistically and handed back if the store reports
      the write did not land. */
@@ -204,7 +205,7 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
   };
 
   if (items.length === 0) {
-    return <EmptyState icon={Icons.coins} inline>Add a group and some items to the month, then log your spending from here.</EmptyState>;
+    return <EmptyState icon={Icons.coins} inline>Add a group and some items to the month, then add your spending from here.</EmptyState>;
   }
 
   return (
@@ -218,7 +219,7 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
           </div>
 
           {/* Name + past-entry suggestions. Focusing an EMPTY field does not
-              reopen the list: it would cover the "just logged" recap the moment
+              reopen the list: it would cover the "recently added" list the moment
               an entry lands. Typing or ArrowDown opens it. */}
           <div className="qe-row">
             <span className="qe-label">Name</span>
@@ -232,7 +233,7 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
                 onFocus={() => { if (name.trim()) setOpen(true); }}
                 onKeyDown={onNameKeyDown} />
               {open && shown.length > 0 && (
-                <div id={listId} role="listbox" aria-label="Previously logged entries" className="qe-sugg-list">
+                <div id={listId} role="listbox" aria-label="Past entries" className="qe-sugg-list">
                   {shown.map((s, idx) => (
                     <div key={`${s.name}|${s.itemName}`} className="qe-sugg-row">
                       <SuggestionRow s={s} id={`${listId}-${idx}`} active={idx === hi} currency={currency} onPick={pick} />
@@ -280,8 +281,8 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
           </div>
 
           <button className="btn btn-sm btn-primary qe-log-btn"
-            title={ready ? "Log this spend" : "Enter a name, an item and an amount"}
-            onClick={() => add()}><Icons.plus size={14} /> Log</button>
+            title={ready ? "Add this spend" : "Enter a name, an item and an amount"}
+            onClick={() => add()}><Icons.plus size={14} /> Add spend</button>
         </div>
         </div>
 
@@ -297,7 +298,7 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
 
         {recent.length > 0 && (
           <div className="qe-recent">
-            <div className="eyebrow qe-recent-head">Just logged</div>
+            <div className="eyebrow qe-recent-head">Recently added</div>
             {recent.map(({ a, it, g }) => (
               <div key={a.id} className="income-row qe-recent-row">
                 <span className="num qe-recent-day">{entryDayLabel(entryDate(a, month), month)}</span>
@@ -321,8 +322,8 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
   );
 }
 
-/* Quick entry as a panel over the month, opened when there is spending to
-   log. */
+/* Add spend as a panel over the month, opened when there is spending to
+   add. */
 function QuickEntrySheet({ mo, month, currency, dispatch, onClose }) {
   const count = recentEntries(mo).length;
   return (
@@ -332,14 +333,14 @@ function QuickEntrySheet({ mo, month, currency, dispatch, onClose }) {
         <li><kbd>↑</kbd> <kbd>↓</kbd> in the date change it by a day.</li>
         <li><kbd>Tab</kbd> moves to the next field.</li>
         <li>Pick a past name with <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Enter</kbd> to fill in where it goes.</li>
-        <li><kbd>Enter</kbd> logs the entry. The date stays for the next one.</li>
+        <li><kbd>Enter</kbd> adds the entry. The date stays for the next one.</li>
       </ul>
       }
       head={
         <div className="qe-head-id">
           <div className="qe-head-title">Add spend</div>
           <div className="qe-head-sub">
-            {monthLabel(month).mo} {monthLabel(month).yr} · <span className="num">{count}</span> {count === 1 ? "entry" : "entries"} logged
+            {monthLabel(month).mo} {monthLabel(month).yr} · <span className="num">{count}</span> {count === 1 ? "entry" : "entries"}
           </div>
         </div>
       }>

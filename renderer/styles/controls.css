@@ -133,10 +133,10 @@ select.btn optgroup, select.tinput optgroup, select.sel optgroup {
 .section-head { display: flex; align-items: center; justify-content: space-between; margin: 30px 2px 14px; }
 .section-head h2 { font-size: var(--text-13); text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); font-weight: 600; margin: 0; }
 
-/* A panel that cannot clip its children. Quick entry is the one of these: its
+/* A panel that cannot clip its children. Add spend is the one of these: its
    suggestion list hangs off the name field and past the card's bottom edge, so
    the card keeps overflow: visible and the blocks inside it have to respect its
-   corners themselves. Whichever block ends up last - "Just logged", the "goes
+   corners themselves. Whichever block ends up last - "Recently added", the "goes
    under" strip, or the field row when neither is showing - carries the bottom
    curve, so a --board fill stops following the card's square content box out
    past its rounded border. Radius only, no clipping: the field row holds the

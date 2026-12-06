@@ -190,7 +190,16 @@ window.__runTests = async () => {
   eq('a date in the month before reads with its month, this month just the day', entryDays().map((el) => el.value), ['30 Oct', '5']);
   eq('a new entry starts on the latest entry\\'s full date', addDay() && addDay().value, '30 Oct');
   const recentDays = [...host().querySelectorAll('.qe-recent-day')].map((el) => el.textContent);
-  eq('quick entry\\'s "just logged" reads the same way', recentDays, ['30 Oct', '5']);
+  eq('add spend\\'s "recently added" reads the same way', recentDays, ['30 Oct', '5']);
+  // One name for the action: Add spend, never "log".
+  const qeCard = host().querySelector('.qe-card');
+  const recentHead = host().querySelector('.qe-recent-head');
+  eq('the list under the form is headed "Recently added"', recentHead && recentHead.textContent, 'Recently added');
+  const submit = host().querySelector('.qe-card .qe-log-btn');
+  eq('the submit reads "Add spend"', submit && submit.textContent.trim(), 'Add spend');
+  const qeWords = [qeCard.textContent, ...[...qeCard.querySelectorAll('[aria-label],[title],[placeholder]')]
+    .flatMap((el) => [el.getAttribute('aria-label'), el.getAttribute('title'), el.getAttribute('placeholder')])].join(' | ');
+  check('nothing in add spend says log, logged or quick entry', !/\\blog(s|ged)?\\b|quick entry|just logged/i.test(qeWords), qeWords);
   const qeDay = host().querySelector('.qe-card .minput.day');
   eq('quick entry starts on the latest entry\\'s full date too', qeDay && qeDay.value, '30 Oct');
 

@@ -1,5 +1,5 @@
 /* ============================================================
-   Quick entry: the log-a-spend card, in a panel opened from Month Budget.
+   Add spend: the card for adding spending, in a panel opened from Month Budget.
 
    Its card is .panel-unclipped (controls.css), which exists solely for this
    screen: the suggestion list hangs off the name field and past the card's
@@ -165,7 +165,7 @@
 .qe-target-ok { color: var(--accent); }
 .qe-target-name { font-weight: 600; color: var(--ink-2); }
 
-/* ---- "Just logged" -------------------------------------------------------
+/* ---- "Recently added" ----------------------------------------------------
    The three most recent entries in the month, recapped under the field row. */
 .qe-recent { border-top: 1px solid var(--rule-strong); background: var(--board); }
 .qe-recent-head {
