@@ -3,7 +3,7 @@
    ============================================================ */
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Avatar, ConfirmDialog, Icons, Modal, PageHeader, Section, TextInline, Tile } from './ui/index.js';
-import { BUDGET_THEMES, cx } from './lib/index.js';
+import { BUDGET_THEMES, MEMBER_COLORS, cx } from './lib/index.js';
 import { api, can } from './lib/api.js';
 import { useStore } from './store.jsx';
 import { ACCT_ICON, ACCT_TYPE_LABEL } from './Accounts.jsx';
@@ -629,7 +629,6 @@ function SettingsScreen({ state, dispatch, currency, toast }) {
 
   const CURRENCIES = ["$", "£", "€"];
   const AUTO = [["off", "Off"], ["onclose", "On app close"]];
-  const MEMBER_COLORS = ["#2fbf87", "#f0894e", "#5b8def", "#a87bf0", "#e0b84a", "#fb5e7e"];
   // A swatch that differs only by its fill is six identical buttons to anyone
   // who cannot see it, so each one is named by the colour it actually sets.
   const COLOR_NAME = { "#2fbf87": "Green", "#f0894e": "Orange", "#5b8def": "Blue", "#a87bf0": "Purple", "#e0b84a": "Gold", "#fb5e7e": "Pink" };

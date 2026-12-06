@@ -265,6 +265,8 @@ A single-theme palette (`slate`), built as a cool grey room with one violet lamp
 
 **The Fixed Amber Rule.** The current find-match marker is a fixed pair (`#ffd84d` on `#161006`), deliberately outside the theme system. A found-match marker is a tool, not decoration, and reads instantly because it is the colour every browser's own find already uses.
 
+**The Avatar Ink Rule.** A member's avatar is filled with the member's own colour, which is user data, so its initial picks its ink by contrast: Filament White (`on-accent`) where white reaches 4.5:1 on that colour, Reverse Ink (`on-ink`) everywhere else (`inkForFill` in `renderer/lib/color.js`, the `.is-dark-ink` class). Every preset in Settings is light enough to take Reverse Ink. The member colours themselves stay as chosen.
+
 ## Typography
 
 **Display / Body Font:** Plus Jakarta Sans (with `system-ui`, `-apple-system`, `sans-serif`)

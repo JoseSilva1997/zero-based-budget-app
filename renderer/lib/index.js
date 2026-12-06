@@ -8,7 +8,7 @@
    ============================================================ */
 export { fmt, round2 } from "./format.js";
 export { parseMoney, evalMoney, isExpr } from "./money.js";
-export { hexToSoft } from "./color.js";
+export { hexToSoft, inkForFill, MEMBER_COLORS } from "./color.js";
 export {
   MONTH_NAMES, monthLabel, prevMonthId, nextMonthId, daysInMonth,
   entryDate, entryDateRange, clampEntryDate, stepEntryDate, entryDayLabel, parseEntryDay,
