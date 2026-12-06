@@ -92,6 +92,19 @@ function databaseSuite() {
   eq('weekendSpend is Saturday and Sunday spending without savings', p.weekendSpend, 100);
   eq('spendByDay leaves savings out', [p.spendByDay.length, p.spendByDay[1], p.spendByDay[6], p.spendByDay[8]], [32, 0, 60, 990]);
 
+  // A month takes entries dated in the month before: they had gone before
+  // its first day, so they count on day 1, not on their own day of the month.
+  const julyId = months.insertMonth(db, '2026-07');
+  const julyGroc = months.addItemByName(db, { monthId: julyId, groupId: gFood, name: 'Groceries', planned_cents: 20000, bank_account_id: null });
+  entry(julyGroc, '2026-06-27', 3000);
+  entry(julyGroc, '2026-07-04', 1500);
+  const july = months.trendSeries(db).find((s) => s.month === '2026-07');
+  eq('an entry dated in the month before counts on day 1', [july.byDay[1], july.byDay[27], july.byDay[4]], [30, 0, 15]);
+  eq('in spendByDay as well', [july.spendByDay[1], july.spendByDay[27], july.spendByDay[4]], [30, 0, 15]);
+  db.prepare('DELETE FROM budget_item_actual_entries WHERE budget_item_id = ?').run(julyGroc);
+  db.prepare('DELETE FROM budget_items WHERE id = ?').run(julyGroc);
+  db.prepare('DELETE FROM budget_months WHERE id = ?').run(julyId);
+
   /* ---- the setting ---- */
   eq('no cards chosen reads as null', cards.readDashboardCards(db), null);
   eq('and bootstrap hands that null on', loadBootstrap(db).settings.dashboardCards, null);

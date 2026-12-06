@@ -56,6 +56,9 @@ export interface Bank {
 export interface BudgetMonth {
   id: number;
   month: string; // YYYY-MM
+  /** The days the month counts, where picked; null means the default. */
+  period_from: string | null;
+  period_to: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -77,13 +80,21 @@ export interface BudgetIncome {
 
 /** Month-independent: a group's name, kind and collapsed state apply to every
  *  month it shows in. */
+/** Month Budget's two columns: 0 left, 1 right. */
+export type GroupColumn = 0 | 1;
+
 export interface BudgetGroup {
   id: number;
   name: string;
+  /** A lucide icon's name and its "#rrggbb"; null for no icon. */
+  icon: string | null;
+  icon_color: string | null;
   kind: GroupKind;
   collapsed: number;
   archived: number;
   sort_order: number;
+  /** Month Budget's column: 0 left, 1 right. Global, like sort_order. */
+  col: GroupColumn;
   created_at: string;
   updated_at: string;
 }
@@ -182,6 +193,8 @@ export interface BlobItem {
 export interface BlobGroup {
   id: string;
   name: string;
+  icon?: string | null;
+  iconColor?: string | null;
   isSavings: boolean;
   collapsed: boolean;
   items: BlobItem[];
@@ -196,6 +209,7 @@ export interface BlobIncome {
 
 export interface BlobMonth {
   id: string; // == month key "YYYY-MM"
+  period?: MonthPeriod;
   incomes: BlobIncome[];
   groups: BlobGroup[];
 }
@@ -248,15 +262,31 @@ export interface ItemRead {
   allocated: number; // dollars
   account: number | null; // bank_account id
   actuals: ActualRead[];
+  /** The category has a plan line in an earlier month, so a rename or a move
+   *  asks whether to change those months too. */
+  inEarlierMonths: boolean;
 }
 
 export interface GroupRead {
   id: number;
   name: string;
+  icon: string | null;
+  iconColor: string | null;
   isSavings: boolean;
   collapsed: boolean;
   kind: GroupKind;
+  /** 0 left, 1 right: the column its card stays in on Month Budget. */
+  column: GroupColumn;
   items: ItemRead[];
+}
+
+/** A global group a month has not adopted: what the Add group field offers. */
+export interface GroupOption {
+  id: number;
+  name: string;
+  icon: string | null;
+  iconColor: string | null;
+  kind: GroupKind;
 }
 
 export interface IncomeRead {
@@ -274,8 +304,15 @@ export interface IncomeRead {
 export interface MonthTree {
   id: number; // budget_months.id
   month: string; // "YYYY-MM"
+  period: MonthPeriod;
   incomes: IncomeRead[];
   groups: GroupRead[];
+}
+
+/** The first and last day a month counts, both "YYYY-MM-DD". */
+export interface MonthPeriod {
+  from: string;
+  to: string;
 }
 
 export interface MonthTotals {
@@ -312,7 +349,7 @@ export interface TrendPoint {
   savingsByCat: Record<string, number>; // item name -> allocated (dollars)
   overCount: number;
   over: OverBudgetRow[]; // the over-budget items themselves
-  byDay: number[]; // length 32, index 1..31 -> dollars spent on that day-of-month
+  byDay: number[]; // length 32, index 1..31 -> dollars spent on that day-of-month (a date in the month before counts on day 1)
   /* What the Dashboard's cards read. "Spending" in these means money out of
      spend and debt groups: what went into a savings group is not spending. */
   savingsActual: number; // actual entered against savings groups (dollars)
@@ -601,6 +638,12 @@ export interface ImportAddedFile {
   rowCount: number;
 }
 
+/** 'import:guessAccount': the account a statement is most likely for, or
+ *  null when the household has to choose. */
+export interface ImportAccountGuess {
+  accountId: number | null;
+}
+
 /** What the preload's importAddFile resolves to. 'needs_bank' is not an
  *  error to show: the account needs its bank (or Revolut product) chosen,
  *  and the file can then be sent again. */
@@ -720,3 +763,17 @@ export type UpdateStatus =
   | { state: 'downloading'; version: string; percent: number }
   | { state: 'downloaded'; version: string }
   | { state: 'error'; message: string }
+/* ---------- Bank connection (main/ipc/bankSync.ts) ------------------------- */
+
+/** What Settings shows of the BankSync connection. The API key itself never
+ *  reaches the renderer. */
+export interface BankSyncStatus {
+  /** False when the computer has no keychain: nothing can be saved. */
+  encryptionAvailable: boolean;
+  hasKey: boolean;
+  /** The accounts the key could read when last asked. 'label' is the name
+   *  the user gave the account, or else 'bankLabel', BankSync's own. */
+  accounts: Array<{
+    key: string; label: string; bankLabel: string; currency: string | null; linkedAccountId: number | null;
+  }>;
+}

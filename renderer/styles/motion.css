@@ -22,4 +22,7 @@
      countdown. It outranks that *::after on specificity, so it does not depend
      on sitting later in the file. */
   .toast::after { animation: none !important; }
+  /* A spinner stopped at 0.01ms would land on an arbitrary angle; it holds
+     still at rest instead. aria-busy and the disabled button carry the state. */
+  .spinner { animation: none !important; }
 }

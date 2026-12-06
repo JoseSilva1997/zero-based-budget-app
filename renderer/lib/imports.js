@@ -7,7 +7,37 @@
    is the server's, recomputed on every read. These are only what has to
    follow a tick the moment it is made.
    ============================================================ */
-import { MONTH_NAMES } from "./dates.js";
+import { MONTH_NAMES, daysInMonth, prevMonthId } from "./dates.js";
+
+/** The dates Fetch from bank offers for a "YYYY-MM" month. The latest it can
+ *  reach is the month's last day or today (the local day), whichever is sooner
+ *  ('max'). The end starts on the month's last Friday, or on 'max' if that is
+ *  sooner ('to'); the start on the month's 1st, or on 'max' for a month not
+ *  started yet ('from'), and may reach back to the 1st of the month before
+ *  ('min'). The same limits main/bank/sync.ts monthWindow checks.
+ *
+ *  'period' is the days the month counts ({ from, to }). When given, the
+ *  start and end begin on those, held inside the limits above. */
+export function fetchWindow(monthId, today = new Date(), period = null) {
+  const pad = (n) => String(n).padStart(2, "0");
+  const days = daysInMonth(monthId);
+  const last = `${monthId}-${pad(days)}`;
+  const now = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  const max = last < now ? last : now;
+  const [y, m] = monthId.split("-").map(Number);
+  // getDay: Sunday 0 ... Friday 5.
+  const friday = `${monthId}-${pad(days - ((new Date(y, m - 1, days).getDay() + 2) % 7))}`;
+  const first = `${monthId}-01`;
+  const min = `${prevMonthId(monthId)}-01`;
+  const within = (d, lo, hi) => (d < lo ? lo : d > hi ? hi : d);
+  let from = first < max ? first : max;
+  let to = friday < max ? friday : max;
+  if (period && period.from && period.to) {
+    from = within(period.from, min, max);
+    to = within(period.to, from, max);
+  }
+  return { min, from, to, max };
+}
 
 /** A row waiting on a category. Its chip is only a warning (on a first
  *  import nearly every row is one), but it cannot be ticked until a category
@@ -57,12 +87,31 @@ export function labelCounts(accounts) {
 }
 
 /** A row whose only warning is that it falls outside the month: a long
- *  statement brings hundreds of these, and they fold away by default. "No
+ *  statement brings hundreds of these, and they fold away by default. The
+ *  label comes from main/import/labels.ts, where a month takes the month
+ *  before as well as its own, so a row from the month before never folds. "No
  *  category" doesn't count as a warning here: it is on most rows of a first
  *  import, and is about the tick rather than something to look at. */
 export function onlyOutOfMonth(row) {
   const warns = row.labels.filter((l) => l.severity === "warn" && l.key !== "uncategorised");
   return warns.length === 1 && warns[0].key === "out_of_month";
+}
+
+/** The review's sections, [{ entry, rows }], split in two: each account's
+ *  own rows, and its transfers, which leave it for one Transfers section at
+ *  the foot of the list. A transfer is money moving between the household's
+ *  own accounts, so it is no part of any one account's spending. Both keep
+ *  the accounts' order and the rows' own, and drop an account left with
+ *  none: an account of only transfers draws no section of its own. */
+export function splitTransfers(sections) {
+  const own = [], transfers = [];
+  for (const { entry, rows } of sections) {
+    const moved = rows.filter((r) => r.kind === "transfer");
+    const rest = rows.filter((r) => r.kind !== "transfer");
+    if (rest.length > 0) own.push({ entry, rows: rest });
+    if (moved.length > 0) transfers.push({ entry, rows: moved });
+  }
+  return { sections: own, transfers };
 }
 
 /** Whether Confirm would write this row as an entry: ticked, importable, a

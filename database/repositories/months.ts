@@ -1,9 +1,10 @@
 /* ============================================================
    budget_months and everything nested under them: incomes, plan lines
    (budget_items) and actual entries, plus the month-independent groups and
-   the categories plan lines point at (see ./categories.ts). A month shows a
-   group when it has a plan line in it; an item's id is its plan line's, and
-   its name is its category's.
+   the categories plan lines point at (see ./categories.ts). A month shows the
+   groups it has adopted (budget_month_groups), which always include every group
+   it has a plan line in; an item's id is its plan line's, and its name is its
+   category's.
 
    All money is integer cents. All functions are synchronous and use
    prepared statements. Granular writes map one-to-one to renderer mutations,
@@ -18,8 +19,10 @@ import type {
   BudgetItem,
   BudgetItemActualEntry,
   Category,
+  GroupColumn,
   GroupKind,
   MonthTree,
+  MonthPeriod,
   IncomeRead,
   GroupRead,
   ItemRead,
@@ -48,6 +51,9 @@ import {
   assertNameFree,
   pruneCategory,
   pruneGroup,
+  hasEarlierLine,
+  splitCategory,
+  type ChangeScope,
 } from './categories';
 
 /* ---------- inserts ------------------------------------------------------ */
@@ -83,17 +89,19 @@ export interface NewGroup {
   kind: GroupKind;
   sort_order: number;
   collapsed: number;
+  /** Month Budget's column, 0 left (the default) or 1 right. */
+  col?: GroupColumn;
 }
 
-/** Groups are month-independent: a new one shows in every month until it has
- *  a plan line somewhere. */
+/** Groups are month-independent: a new one is in no month until a month
+ *  adopts it (adoptGroup, or a plan line in it). */
 export function insertGroup(db: Database.Database, g: NewGroup): number {
   const info = db
     .prepare(
-      `INSERT INTO budget_groups (name, kind, sort_order, collapsed)
-       VALUES (@name, @kind, @sort_order, @collapsed)`
+      `INSERT INTO budget_groups (name, kind, sort_order, collapsed, col)
+       VALUES (@name, @kind, @sort_order, @collapsed, @col)`
     )
-    .run(g);
+    .run({ ...g, col: g.col ?? 0 });
   return Number(info.lastInsertRowid);
 }
 
@@ -162,8 +170,8 @@ export function nextItemSort(db: Database.Database, monthId: number, groupId: nu
 
 /* ---------- adding a group ----------------------------------------------- */
 
-/** The group whose name normalises to the same as 'name' (archived ones
- *  included), skipping 'exceptId'. */
+/** The group whose name normalises to the same as 'name', skipping
+ *  'exceptId'. */
 export function findGroupByName(
   db: Database.Database,
   name: string,
@@ -175,25 +183,59 @@ export function findGroupByName(
 }
 
 /**
- * Adds a group by name: a group with that normalised name is reused (and
- * un-archived, so it shows in every month again), or a new one is created at
- * the end. Returns the group's id.
+ * Finds or makes a global group by name: a group with that normalised name is
+ * reused as it is, or a new one is created at the end of the order, in column
+ * 'col'. Adopts it into no month (see addGroupToMonth). Returns the group's id.
  */
-export function addGroupByName(db: Database.Database, name: string): number {
+export function addGroupByName(db: Database.Database, name: string, col: GroupColumn = 0): number {
   const tx = db.transaction(() => {
     const existing = findGroupByName(db, name);
-    if (existing) {
-      if (existing.archived) {
-        db.prepare(`UPDATE budget_groups SET archived = 0 WHERE id = ?`).run(existing.id);
-      }
-      return existing.id;
-    }
+    if (existing) return existing.id;
     return insertGroup(db, {
       name: cleanName(name),
       kind: 'spend',
       collapsed: 0,
       sort_order: nextGroupSort(db),
+      col,
     });
+  });
+  return tx();
+}
+
+/** Month 'monthId' adopts group 'groupId', so it shows there. Adopting twice
+ *  is a no-op. */
+export function adoptGroup(db: Database.Database, monthId: number, groupId: number): void {
+  db.prepare(
+    `INSERT OR IGNORE INTO budget_month_groups (budget_month_id, group_id) VALUES (?, ?)`
+  ).run(monthId, groupId);
+}
+
+/** The column with fewer of 'monthId''s groups in it, the left on a tie:
+ *  where a group made in that month goes. */
+export function shorterColumn(db: Database.Database, monthId: number): GroupColumn {
+  const row = db
+    .prepare(
+      `SELECT COALESCE(SUM(g.col = 0), 0) AS l, COALESCE(SUM(g.col = 1), 0) AS r
+         FROM budget_groups g JOIN budget_month_groups mg ON mg.group_id = g.id
+        WHERE mg.budget_month_id = ?`
+    )
+    .get(monthId) as { l: number; r: number };
+  return row.r < row.l ? 1 : 0;
+}
+
+/**
+ * The Add group field: the global group with that normalised name, or a new
+ * one, adopted by 'monthId' only. Returns the group's id. A group that exists
+ * keeps its column; a new one goes at the end of this month's shorter column,
+ * so adding a group never moves a card already there.
+ */
+export function addGroupToMonth(db: Database.Database, monthId: number, name: string): number {
+  const tx = db.transaction(() => {
+    const month = db.prepare(`SELECT id FROM budget_months WHERE id = ?`).get(monthId);
+    if (!month) throw new Error('That month is no longer in your budget, so the group could not be added.');
+    const id = addGroupByName(db, name, shorterColumn(db, monthId));
+    adoptGroup(db, monthId, id);
+    return id;
   });
   return tx();
 }
@@ -272,8 +314,7 @@ function addLineForCategory(
   if (category.archived) {
     db.prepare(`UPDATE categories SET archived = 0 WHERE id = ?`).run(category.id);
   }
-  // Its group comes back too, as the category does: it is in use again.
-  db.prepare(`UPDATE budget_groups SET archived = 0 WHERE id = ? AND archived = 1`).run(category.group_id);
+  // A trigger (migration 15) has this month adopt the line's group.
   return insertItem(db, {
     budget_month_id: monthId,
     category_id: category.id,
@@ -305,7 +346,7 @@ export function removeIncome(db: Database.Database, id: number): void {
 export function updateGroup(
   db: Database.Database,
   id: number,
-  fields: Partial<Pick<BudgetGroup, 'name' | 'kind' | 'collapsed' | 'sort_order'>>
+  fields: Partial<Pick<BudgetGroup, 'name' | 'kind' | 'collapsed' | 'sort_order' | 'icon' | 'icon_color'>>
 ): void {
   if (fields.name !== undefined) {
     const clash = findGroupByName(db, fields.name, id);
@@ -319,11 +360,11 @@ export function updateGroup(
 }
 
 /**
- * Takes a group out of one month: its plan lines there are deleted (their
- * entries cascade), and categories left with no line anywhere are deleted. A
- * group left with no category is deleted; one other months still use is
- * archived, so it shows only in the months where it has lines (adding it again
- * by name brings it back).
+ * Un-adopts a group from one month: its plan lines there are deleted (their
+ * entries cascade), the month stops showing it, and categories left with no
+ * line anywhere are deleted. Other months and the group itself are left as
+ * they are, unless no month adopts it any more and it has no category left:
+ * then nothing refers to it, and it is deleted.
  */
 export function deleteGroup(db: Database.Database, id: number, monthId: number): void {
   const tx = db.transaction(() => {
@@ -332,38 +373,56 @@ export function deleteGroup(db: Database.Database, id: number, monthId: number):
         WHERE budget_month_id = ?
           AND category_id IN (SELECT id FROM categories WHERE group_id = ?)`
     ).run(monthId, id);
+    db.prepare(`DELETE FROM budget_month_groups WHERE budget_month_id = ? AND group_id = ?`).run(
+      monthId,
+      id
+    );
     const cats = db.prepare(`SELECT id FROM categories WHERE group_id = ?`).all(id) as Array<{
       id: number;
     }>;
     for (const c of cats) pruneCategory(db, c.id);
     pruneGroup(db, id);
-    db.prepare(`UPDATE budget_groups SET archived = 1 WHERE id = ?`).run(id);
   });
   tx();
 }
 
 /**
- * Patches a plan line. 'name' renames its category, so it applies to every
- * month, past ones included. 'bank_account_id' is this month's, and also
- * becomes the category's default, so the next new line starts on it.
+ * Patches a plan line. 'name' renames its category: in every month, past ones
+ * included, unless 'scope' is 'fromMonth' and an earlier month has the
+ * category. Then the category is split at this line's month, and only this
+ * month and later ones take the new name. A change of case or spacing only is
+ * the same name, so it renames every month. 'bank_account_id' is this
+ * month's, and also becomes the category's default, so the next new line
+ * starts on it.
  */
 export function updateItem(
   db: Database.Database,
   id: number,
   fields: Partial<Pick<BudgetItem, 'planned_cents' | 'bank_account_id' | 'sort_order'>> & {
     name?: string;
+    scope?: ChangeScope;
   }
 ): void {
-  const { name, ...line } = fields;
+  const { name, scope = 'all', ...line } = fields;
   const tx = db.transaction(() => {
-    const row = db.prepare(`SELECT category_id FROM budget_items WHERE id = ?`).get(id) as
-      | { category_id: number }
-      | undefined;
-    if (row && name !== undefined) renameCategory(db, row.category_id, name);
-    if (row && line.bank_account_id !== undefined) {
+    const row = db
+      .prepare(`SELECT category_id, budget_month_id FROM budget_items WHERE id = ?`)
+      .get(id) as { category_id: number; budget_month_id: number } | undefined;
+    if (!row) return;
+    let categoryId = row.category_id;
+    if (name !== undefined) {
+      const category = getCategory(db, categoryId) as Category;
+      const split =
+        scope === 'fromMonth' &&
+        normalizeName(name) !== normalizeName(category.name) &&
+        hasEarlierLine(db, categoryId, row.budget_month_id);
+      if (split) categoryId = splitCategory(db, categoryId, row.budget_month_id, { name });
+      else renameCategory(db, categoryId, name);
+    }
+    if (line.bank_account_id !== undefined) {
       db.prepare(`UPDATE categories SET bank_account_id = ? WHERE id = ?`).run(
         line.bank_account_id,
-        row.category_id
+        categoryId
       );
     }
     patchById(db, 'budget_items', id, line);
@@ -424,7 +483,8 @@ function writeOrder(db: Database.Database, table: string, orderedIds: number[]):
 /**
  * Move group 'id' relative to 'targetId': both ids must exist and differ, and
  * 'after' inserts past the target. Groups are shared by every month, so the
- * order is too.
+ * order is too. The column is left alone: the keyboard's up and down use
+ * this with a neighbour in the same column.
  */
 export function reorderGroups(
   db: Database.Database,
@@ -444,6 +504,64 @@ export function reorderGroups(
   const dest = ids.indexOf(targetId);
   ids.splice(dest + (after ? 1 : 0), 0, id);
   writeOrder(db, 'budget_groups', ids);
+}
+
+/**
+ * Swap groups 'id' and 'targetId': each takes the other's place and column,
+ * and the rest stay where they are. Groups are shared by every month, so the
+ * order and the columns are too.
+ */
+export function swapGroups(db: Database.Database, id: number, targetId: number): void {
+  const ids = (
+    db.prepare(`SELECT id FROM budget_groups ORDER BY sort_order, id`).all() as Array<{ id: number }>
+  ).map((r) => r.id);
+
+  const a = ids.indexOf(id);
+  const b = ids.indexOf(targetId);
+  if (a === -1 || b === -1 || a === b) return;
+
+  ids[a] = targetId;
+  ids[b] = id;
+  db.transaction(() => {
+    const colOf = db.prepare(`SELECT col FROM budget_groups WHERE id = ?`).pluck();
+    const setCol = db.prepare(`UPDATE budget_groups SET col = ? WHERE id = ?`);
+    const [ca, cb] = [colOf.get(id), colOf.get(targetId)];
+    writeOrder(db, 'budget_groups', ids);
+    setCol.run(cb, id);
+    setCol.run(ca, targetId);
+  })();
+}
+
+/**
+ * Move group 'id' into column 'col' (0 left, 1 right), just before group
+ * 'beforeId', or with null at the end of the column. 'beforeId' must be in
+ * that column; a missing group, a drop before itself or another column
+ * changes nothing. The order is global, so "just before" holds in every
+ * month that shows both, and "the end" is the end of the whole order.
+ */
+export function moveGroupTo(
+  db: Database.Database,
+  id: number,
+  col: number,
+  beforeId: number | null
+): void {
+  if (col !== 0 && col !== 1) return;
+  const rows = db.prepare(`SELECT id, col FROM budget_groups ORDER BY sort_order, id`).all() as Array<{
+    id: number;
+    col: number;
+  }>;
+  const ids = rows.map((r) => r.id);
+  if (!ids.includes(id)) return;
+  if (beforeId != null) {
+    const before = rows.find((r) => r.id === beforeId);
+    if (!before || beforeId === id || before.col !== col) return;
+  }
+  ids.splice(ids.indexOf(id), 1);
+  ids.splice(beforeId == null ? ids.length : ids.indexOf(beforeId), 0, id);
+  db.transaction(() => {
+    writeOrder(db, 'budget_groups', ids);
+    db.prepare(`UPDATE budget_groups SET col = ? WHERE id = ?`).run(col, id);
+  })();
 }
 
 /** The month a plan line belongs to, or undefined when it is gone. */
@@ -486,12 +604,18 @@ export function reorderItems(
  * sort_order rewritten: the destination so the item lands where the drop-line
  * promised, the source so it stays dense and a later insert cannot land in the
  * gap the move left behind. In other months the line goes to the end.
+ *
+ * With 'scope' 'fromMonth' and an earlier month that has the category, only
+ * this month and later ones move: the category is split at this month into a
+ * new one in the destination group (splitCategory), and earlier months keep
+ * the old one where it was.
  */
 export function moveItem(
   db: Database.Database,
   id: number,
   toGroupId: number,
-  targetId: number | null
+  targetId: number | null,
+  scope: ChangeScope = 'all'
 ): void {
   const tx = db.transaction(() => {
     const item = db
@@ -519,21 +643,35 @@ export function moveItem(
     }
     const category = getCategory(db, item.category_id) as Category;
     assertNameFree(db, toGroupId, category.name, category.id);
+    const split = scope === 'fromMonth' && hasEarlierLine(db, item.category_id, item.month_id);
 
-    // In every other month the line joins the end of the destination group.
+    // In every other month that moves, the line joins the end of the
+    // destination group: every month, or with a split this one's later months.
     const others = db
-      .prepare(`SELECT id, budget_month_id FROM budget_items WHERE category_id = ? AND id <> ?`)
-      .all(item.category_id, id) as Array<{ id: number; budget_month_id: number }>;
+      .prepare(
+        `SELECT it.id, it.budget_month_id FROM budget_items it
+           JOIN budget_months m ON m.id = it.budget_month_id
+          WHERE it.category_id = @cat AND it.id <> @id
+            AND (@split = 0 OR m.month > (SELECT month FROM budget_months WHERE id = @month))`
+      )
+      .all({ cat: item.category_id, id, split: split ? 1 : 0, month: item.month_id }) as Array<{
+      id: number;
+      budget_month_id: number;
+    }>;
     const tail = others.map((o) => ({ id: o.id, at: nextItemSort(db, o.budget_month_id, toGroupId) }));
 
-    db.prepare(`UPDATE categories SET group_id = ?, sort_order = ? WHERE id = ?`).run(
-      toGroupId,
-      nextCategorySort(db, toGroupId),
-      item.category_id
-    );
+    if (split) {
+      splitCategory(db, item.category_id, item.month_id, { groupId: toGroupId });
+    } else {
+      db.prepare(`UPDATE categories SET group_id = ?, sort_order = ? WHERE id = ?`).run(
+        toGroupId,
+        nextCategorySort(db, toGroupId),
+        item.category_id
+      );
+    }
     const setSort = db.prepare(`UPDATE budget_items SET sort_order = ? WHERE id = ?`);
     for (const t of tail) setSort.run(t.at, t.id);
-    // The source group may now have no category at all: then it goes.
+    // The source group may now have no category and no month: then it goes.
     pruneGroup(db, fromGroupId);
 
     const destIds = listItems(db, item.month_id, toGroupId)
@@ -557,10 +695,11 @@ export function moveItem(
 /* ---------- month copy --------------------------------------------------- */
 
 /**
- * Copy a month's plan into a new month: every plan line whose category is not
- * archived is copied (category, planned amount, account, position) but NOT its
- * actual entries. Incomes are
- * copied only when 'copyIncome' is set. Returns the new month's id.
+ * Copy a month's plan into a new month: it adopts every group the source has
+ * adopted (empty ones too), and every plan line whose category is not
+ * archived is copied (category, planned amount, account, position) but NOT
+ * its actual entries. Incomes are copied only when 'copyIncome' is set.
+ * Returns the new month's id.
  */
 export function copyMonth(
   db: Database.Database,
@@ -570,6 +709,10 @@ export function copyMonth(
 ): number {
   const tx = db.transaction(() => {
     const newId = insertMonth(db, newMonth);
+    db.prepare(
+      `INSERT INTO budget_month_groups (budget_month_id, group_id)
+         SELECT ?, group_id FROM budget_month_groups WHERE budget_month_id = ?`
+    ).run(newId, fromMonthId);
 
     const lines = db
       .prepare(
@@ -625,17 +768,28 @@ export function listIncomes(db: Database.Database, monthId: number): BudgetIncom
 }
 
 /**
- * The groups a month shows: every group that is not archived (so a month
- * started empty still offers them all), plus an archived group in a month
- * where it still has a plan line.
+ * The groups a month shows: exactly the ones it has adopted, empty ones
+ * included, in the global group order. 'archived' is not read: it is left
+ * from before migration 15, when it hid a group from months without lines.
  */
 export function listGroups(db: Database.Database, monthId: number): BudgetGroup[] {
   return db
     .prepare(
       `SELECT g.* FROM budget_groups g
-        WHERE g.archived = 0
-           OR EXISTS (SELECT 1 FROM budget_items it JOIN categories c ON c.id = it.category_id
-                       WHERE c.group_id = g.id AND it.budget_month_id = ?)
+         JOIN budget_month_groups mg ON mg.group_id = g.id AND mg.budget_month_id = ?
+        ORDER BY g.sort_order, g.id`
+    )
+    .all(monthId) as BudgetGroup[];
+}
+
+/** The global groups 'monthId' has not adopted, in group order: what the Add
+ *  group field offers. */
+export function listUnadoptedGroups(db: Database.Database, monthId: number): BudgetGroup[] {
+  return db
+    .prepare(
+      `SELECT g.* FROM budget_groups g
+        WHERE NOT EXISTS (SELECT 1 FROM budget_month_groups mg
+                           WHERE mg.group_id = g.id AND mg.budget_month_id = ?)
         ORDER BY g.sort_order, g.id`
     )
     .all(monthId) as BudgetGroup[];
@@ -726,6 +880,7 @@ function toItemRead(db: Database.Database, it: PlanLine): ItemRead {
     allocated: centsToDollars(it.planned_cents),
     account: it.bank_account_id,
     actuals: listActuals(db, it.id).map((a) => toActualRead(db, a)),
+    inEarlierMonths: hasEarlierLine(db, it.category_id, it.budget_month_id),
   };
 }
 
@@ -733,9 +888,12 @@ function toGroupRead(db: Database.Database, g: BudgetGroup, monthId: number | nu
   return {
     id: g.id,
     name: g.name,
+    icon: g.icon,
+    iconColor: g.icon_color,
     isSavings: g.kind === 'savings',
     collapsed: !!g.collapsed,
     kind: g.kind,
+    column: g.col === 1 ? 1 : 0,
     items: monthId == null ? [] : listItems(db, monthId, g.id).map((it) => toItemRead(db, it)),
   };
 }
@@ -789,6 +947,54 @@ export function getActualById(db: Database.Database, id: number): ActualRead | u
   return row ? toActualRead(db, row) : undefined;
 }
 
+/* ---------- the days a month counts -------------------------------------- */
+
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+
+/** The last Friday of the month 'offset' months from 'month' ("YYYY-MM"). */
+function lastFriday(month: string, offset = 0): string {
+  const [y, m] = month.split('-').map(Number);
+  const end = new Date(Date.UTC(y, m + offset, 0));
+  // getUTCDay: Sunday 0 ... Friday 5.
+  end.setUTCDate(end.getUTCDate() - ((end.getUTCDay() + 2) % 7));
+  return isoDay(end);
+}
+
+/** A month runs to its last Friday, and from the day after the month before
+ *  ends, unless either date was picked. */
+export function monthPeriod(db: Database.Database, month: BudgetMonth): MonthPeriod {
+  const [y, m] = month.month.split('-').map(Number);
+  const prevKey = isoDay(new Date(Date.UTC(y, m - 2, 1))).slice(0, 7);
+  const prevEnd = getMonthByKey(db, prevKey)?.period_to ?? lastFriday(month.month, -1);
+  const dayAfter = new Date(`${prevEnd}T00:00:00Z`);
+  dayAfter.setUTCDate(dayAfter.getUTCDate() + 1);
+  return { from: month.period_from ?? isoDay(dayAfter), to: month.period_to ?? lastFriday(month.month) };
+}
+
+/** Stores a picked first or last day; null goes back to the default. A key
+ *  left out is not touched. */
+export function setMonthPeriod(
+  db: Database.Database, monthId: number, patch: { from?: string | null; to?: string | null }
+): void {
+  const tx = db.transaction(() => {
+    const read = () => db.prepare(`SELECT * FROM budget_months WHERE id = ?`).get(monthId) as
+      | BudgetMonth
+      | undefined;
+    if (!read()) throw new Error('That month is no longer in your budget.');
+    for (const key of ['from', 'to'] as const) {
+      const value = patch[key];
+      if (value === undefined) continue;
+      if (value !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value)))) {
+        throw new Error('That is not a date, so nothing changed.');
+      }
+      db.prepare(`UPDATE budget_months SET period_${key} = ? WHERE id = ?`).run(value, monthId);
+    }
+    const period = monthPeriod(db, read() as BudgetMonth);
+    if (period.from > period.to) throw new Error("A month can't end before it starts, so nothing changed.");
+  });
+  tx();
+}
+
 /** The nested month tree (incomes + groups -> items -> actuals) for 'month:get'. */
 export function getMonthTree(db: Database.Database, monthId: number): MonthTree | null {
   const month = db.prepare(`SELECT * FROM budget_months WHERE id = ?`).get(monthId) as
@@ -798,6 +1004,7 @@ export function getMonthTree(db: Database.Database, monthId: number): MonthTree 
   return {
     id: month.id,
     month: month.month,
+    period: monthPeriod(db, month),
     incomes: listIncomes(db, monthId).map((inc) => toIncomeRead(db, inc)),
     groups: listGroups(db, monthId).map((g) => toGroupRead(db, g, monthId)),
   };
@@ -998,14 +1205,23 @@ export function trendSeries(db: Database.Database): TrendPoint[] {
     )
     .all() as Array<{ mid: number; name: string; c: number }>;
 
-  // actual spend per (month, day-of-month from spent_on) for the timing chart.
+  // actual spend per (month, day of the month) for the timing chart. A month
+  // takes entries dated in the month before (its budget is made on that
+  // month's last Friday); that money had gone before its first day, so it
+  // counts on day 1. An older entry dated after its month counts on the last.
+  const ENTRY_DAY = `CASE
+              WHEN substr(e.spent_on, 1, 7) < bm.month THEN 1
+              WHEN substr(e.spent_on, 1, 7) > bm.month
+                THEN CAST(strftime('%d', date(bm.month || '-01', '+1 month', '-1 day')) AS INTEGER)
+              ELSE CAST(substr(e.spent_on, 9, 2) AS INTEGER) END`;
   const byDayRows = db
     .prepare(
       `SELECT it.budget_month_id AS mid,
-              CAST(substr(e.spent_on, 9, 2) AS INTEGER) AS day,
+              ${ENTRY_DAY} AS day,
               COALESCE(SUM(e.amount_cents), 0) AS c
          FROM budget_item_actual_entries e
          JOIN budget_items it ON e.budget_item_id = it.id
+         JOIN budget_months bm ON bm.id = it.budget_month_id
         GROUP BY it.budget_month_id, day`
     )
     .all() as Array<{ mid: number; day: number; c: number }>;
@@ -1079,10 +1295,11 @@ export function trendSeries(db: Database.Database): TrendPoint[] {
   const spendByDayRows = db
     .prepare(
       `SELECT it.budget_month_id AS mid,
-              CAST(substr(e.spent_on, 9, 2) AS INTEGER) AS day,
+              ${ENTRY_DAY} AS day,
               COALESCE(SUM(e.amount_cents), 0) AS c
          FROM budget_item_actual_entries e
          JOIN budget_items it ON e.budget_item_id = it.id
+         JOIN budget_months bm ON bm.id = it.budget_month_id
          JOIN categories c ON c.id = it.category_id
          JOIN budget_groups g ON g.id = c.group_id
         WHERE g.kind <> 'savings'

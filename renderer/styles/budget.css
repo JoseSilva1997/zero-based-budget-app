@@ -5,25 +5,28 @@
    ============================================================ */
 
 /* ---- the budget grid recipe ----------------------------------------------
-   Five call sites draw the same table: the column head above it, the item row,
-   the group header, and the two rows inside an opened item's entry tray. The
-   table's geometry is stated once, here.
+   Two call sites draw the same table: the item row and the group header.
+   The two rows inside an opened item's entry tray share its gap but keep a
+   template of their own. The table's geometry is stated once, here.
 
-   What differs between the five stays with each variant below rather than
-   being forced into this rule: the paddings are not the same, the entry rows
-   carry a height instead, and the column head needs one extra leading track
-   for the 26px drag handle the rows sit beside. --budget-cols itself lives in
+   What differs between the four stays with each variant below rather than
+   being forced into this rule: the paddings are not the same, and the entry rows
+   carry a height instead. --budget-cols itself lives in
    tokens.css and narrows at both breakpoints. */
-.budget-row, .budget-colhead, .entry-row, .entry-add-row {
+.budget-row, .entry-row, .entry-add-row {
   display: grid; grid-template-columns: var(--budget-cols);
   align-items: center; gap: var(--space-4);
 }
-.budget-row, .budget-colhead { padding: 7px var(--space-3); }
+.budget-row { padding: 7px var(--space-3); column-gap: 6px; }
+/* The entry tray's rows end on their button rather than on the money: the
+   fields, the amount, then remove or Add. */
+.entry-row, .entry-add-row { grid-template-columns: minmax(0, 1fr) 158px 78px; }
 /* The item row and the group header are each the wide half of a flex strip
    whose narrow half is the drag handle, so both take the remaining width and
    both have to be allowed to shrink inside it. */
 .budget-row-item, .group-head { flex: 1; min-width: 0; }
-.budget-row-item { min-height: var(--row-h); }
+.budget-row-item { min-height: var(--row-h); padding-top: var(--space-4); padding-bottom: var(--space-4); }
+.budget-row.budget-row-item { padding-left: 0; }
 
 /* ---- the Allocations table's three levels --------------------------------
    Group header, item row, spending entry. Depth is carried by accent presence
@@ -34,27 +37,22 @@
    a header reads lit from above rather than merely tinted. */
 .group-head {
   background: var(--wash-head);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   transition: background-color .14s;
-  padding: var(--space-6) var(--space-3);
-  border-bottom: 1px solid var(--rule-strong);
+  padding: var(--space-5) var(--space-3);
+  border-bottom: 1px solid var(--rule-faint);
 }
 /* A collapsed group's header IS the whole card, so it closes with the card's
    own edge rather than with a rule between itself and rows that are not
    rendered. Same fact the handle beside it carries as .is-collapsed. */
 .group-head.is-collapsed { border-bottom: none; }
-/* A group whose spending has passed its plan. The wash swaps hue rather than
-   gaining a badge: the header is already the loudest surface in the card, so
-   the cheapest way to make the failing group findable in a long month is to
-   let that surface change colour. The DiffPill in the same row still says it
-   in words, so this is a second encoding and not the only one. */
-.group-head.is-over {
-  background: var(--wash-breach);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--breach) 18%, transparent);
-}
-/* Dragging an item onto a group header appends it to that group. Declared
-   after .is-over on purpose: a live drag affordance has to win over a resting
-   surface, over-budget header included. */
+/* A group over budget tints its header, and the handle beside it, a soft red.
+   After the resting and hover fills so it wins; a drop target still wins over it. */
+.group-head.is-over:not(.is-append-target),
+.group-head-handle.is-over, .group-head-handle.is-over:hover { background: var(--wash-breach); }
+.group-head-row:hover .group-head.is-over:not(.is-append-target),
+.group-head-row:hover .group-head-handle.is-over { background: var(--wash-breach-hover); }
+/* Dragging an item onto a group header appends it to that group. */
 .group-head.is-append-target { background: var(--accent-soft); }
 /* Level 2, opened. An item with its entries showing takes a wash of its own,
    and the tray below shares it: the pair reads as one opened object instead
@@ -69,27 +67,6 @@
   padding: var(--space-6);
 }
 
-/* The column labels over the Allocations table, and the rule that grounds
-   them. The rule is the app's own dissolving hairline (see ChartCard in
-   ui/containers.jsx), accent-tinted at the centre - it belongs to the table below
-   it, not to the heading above. */
-.budget-colhead {
-  flex: 1; min-width: 0;
-  grid-template-columns: 26px var(--budget-cols);
-  /* Shape from .eyebrow in base.css; only the ink is this one's own. */
-  color: var(--faint);
-}
-/* "Actual" is the accent's word. In the month bar the solid accent is money
-   that actually moved, and this is the column of those figures, so naming it
-   in the same colour is the one place the table declares the mapping. The
-   label is 11.5px at weight 600 - large text by WCAG's definition it is not,
-   so --accent-text (a blend toward --ink, never below --accent-ink's own
-   floors) carries it rather than raw --accent. */
-.budget-colhead .col-actual { color: var(--accent-text); }
-.budget-rule {
-  height: 1px; margin: 0 2px 10px;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 58%, transparent) 50%, transparent);
-}
 
 /* ---- the item row --------------------------------------------------------
    The outer wrapper: the drop target, the drag ghost, and the rule between one
@@ -109,13 +86,23 @@
    full-height edge of the row rather than a glyph floating in the middle of
    it. */
 .item-row-main { display: flex; align-items: stretch; min-height: var(--row-h); }
-.item-name-cell { min-width: 0; padding-right: var(--space-2); display: flex; flex-direction: column; gap: var(--space-1); }
+.item-name-cell { min-width: 0; padding-right: var(--space-2); display: flex; align-items: center; gap: var(--space-1); }
 .item-name-wrap { display: flex; min-width: 0; }
-/* The accent text is the mockups' sprinkle: the name is the one thing on the
-   row a person scans for, so it is the one thing that takes the theme's
-   colour - in the lighter --accent-text blend, not the full-strength ink. */
-.item-name-input { min-width: 0; color: var(--accent-text); }
-.item-acct-cell { padding-left: var(--space-3); min-width: 0; }
+.item-name-line { display: flex; align-items: flex-end; gap: var(--space-2); min-width: 0; }
+/* Bottom-aligned with the field, then raised by the field's own border,
+   padding and the letters' descent, so the badge's bottom edge sits on the
+   bottom of the name's letters. */
+.item-name-line .item-spend-count { margin-bottom: 7px; flex: none; }
+/* The name is the thing on the row a person scans for, but the money beside
+   it is the thing they read, so the name sits a rung under it in --ink-2
+   rather than taking the accent: a month of violet names was the accent
+   spent on furniture. */
+.item-name-input { min-width: 0; color: var(--ink-2); }
+/* One width whatever the account is called, so the names beside it line up. */
+.item-acct-cell { flex: none; width: 92px; min-width: 0; display: flex; justify-content: center; }
+/* Narrow and as tall as it needs: a long account name wraps. */
+.item-acct-cell .acct-chip { width: 100%; justify-content: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); line-height: 1.3; text-align: center; }
+.item-acct-cell .acct-chip-name { min-width: 0; max-width: none; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
 
 /* The button that opens an item's entry tray. Open, this is the control that
    owns the tray below, so it takes the accent as a selection state: the row,
@@ -129,12 +116,24 @@
   background: var(--well);
   border-color: color-mix(in srgb, var(--accent) 42%, transparent);
 }
-.item-spend-amt { font-size: var(--text-14); }
+.item-spend-amt { font-size: var(--text-16); font-weight: 700; }
+.item-spend-amt.is-over { color: var(--breach-ink); }
+/* An item's money, as a group's: actual on top, brighter and bigger, and the
+   allocated field quietly under it, both ending where the figures column
+   does. The column is as wide as the figures, so the name has the room up to
+   them. */
+.item-money { display: flex; flex-direction: column; align-items: flex-end; min-width: 0; }
+.item-money .item-spend-btn { padding-top: 1px; padding-bottom: 1px; }
+.item-money .field-wrap { width: 120px; justify-content: flex-end; }
+/* 24px tall, the smallest target WCAG 2.2 allows (2.5.8). The column then
+   comes to 49px, still under the 52px of the row-actions column beside it,
+   so the row keeps its height. */
+.item-money .minput { height: 24px; font-size: var(--text-12); color: var(--muted); padding: 0 9px; }
+.item-money .minput:focus { color: var(--ink); }
 .item-spend-count {
   font-size: var(--text-10); color: var(--faint); background: var(--well);
   border-radius: 5px; padding: 1px 5px; min-width: 16px; text-align: center;
 }
-.item-diff-cell { display: flex; flex-direction: column; gap: 5px; align-items: flex-end; }
 
 /* Savings is not a success state, so the marker in the Move menu is quiet
    rather than green. Matches the neutral Savings badge on the group row. The
@@ -152,7 +151,7 @@
    columns would line "What was it?" up under a column of money. The left
    padding clears the drag handle's 26px gutter plus the row's own inset. */
 .entry-fields, .entry-add-fields {
-  grid-column: span 2; display: flex; align-items: center;
+  display: flex; align-items: center;
   gap: var(--space-4); padding-left: var(--space-8);
 }
 .entry-fields { min-width: 0; }
@@ -209,26 +208,71 @@
 .add-item-empty { padding: 9px var(--space-4); color: var(--muted); font-size: var(--text-12); }
 
 /* ---- the group card ------------------------------------------------------ */
+/* The columns stretch to the taller one's height, so the space under the
+   shorter column's last card still takes a dropped group. */
+.group-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: stretch; margin-bottom: 14px; }
+.group-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+/* Where a dragged group would land. Its negative margins take back its own
+   height and the gap it adds, so it sits in the middle of the gap and moves
+   no card; alone in an empty column it sits at the top. */
+.group-drop-line { flex: none; height: 3px; margin: calc((14px + 3px) / -2) 0; border-radius: 2px; background: var(--accent); pointer-events: none; }
+.group-drop-line:only-child { margin: 0; }
+/* Stacked below 1200px, an empty column has no height to drop into. */
+.group-grid.is-dragging-group .group-col.is-empty { min-height: 56px; }
+.group-col > .group-card { margin-bottom: 0; }
 .group-card { margin-bottom: 14px; overflow: hidden; transition: opacity .12s; }
+.panel.group-card { background: var(--raised); border-color: var(--rule); border-radius: var(--radius); }
+/* An item lifts under the pointer as its group's header does. */
+.group-card .item-row:not(.is-drop-target):hover { background: var(--wash-open); }
+/* The whole header row lifts under the pointer, handle included. A group over
+   budget keeps its red, and a drop target its accent. */
+.group-head-row:hover .group-head:not(.is-append-target),
+.group-head-row:hover .group-head-handle { background: var(--wash-head-hover); }
 .group-card.is-dragging { opacity: .4; }
+/* The card the dragged group would swap places with. */
+.panel.group-card.is-swap-target { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.panel.group-card.is-savings { border-color: color-mix(in srgb, var(--money-in) 35%, var(--rule)); }
+/* Over budget: the card's edge turns red. After the savings green, so it wins. */
+.panel.group-card.is-over { border-color: color-mix(in srgb, var(--breach) 55%, var(--rule)); }
 .group-head-row { display: flex; align-items: stretch; }
 .group-name-cell { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .group-toggle { flex: none; transition: transform .18s; }
 .group-toggle.is-collapsed { transform: rotate(-90deg); }
-.group-name-wrap { display: flex; flex: 1 1 auto; min-width: 0; }
+/* As wide as the name, not the cell: the field sizes to its text (TextInline
+   autosize) and only shrinks, into an ellipsis, once the figures stop it. */
+.group-name-wrap { display: flex; flex: 0 1 auto; min-width: 0; }
 .group-name-input { font-weight: 600; font-size: var(--text-15); min-width: 0; }
-.group-savings-pill { flex: none; }
-/* Allocated is the plan and stays a plain figure; actual is money that moved,
-   and in the month bar money that moved is the solid accent, so the group's
-   actual total is where the table says the same thing. Actual must not be the
-   dimmer of the two, which would read as the plan mattering more than what
-   happened. Over budget, the breach owns the figure instead - one hue per row,
-   and the loudest wins. */
-.group-alloc, .group-actual { text-align: right; font-size: var(--text-13); font-weight: 600; }
-.group-alloc { padding-right: var(--space-3); }
-.group-actual { color: var(--accent-text); padding-right: 9px; }
+/* Close to its icon. */
+.group-name-cell .group-icon-btn + .group-name-col { margin-left: calc(-1 * var(--space-1)); }
+/* The name, and under it the group's own bar of what is spent against what is
+   allocated, lined up with the name's first letter. */
+.group-name-col { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.group-name-line { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.group-bar { width: 96px; max-width: 100%; margin: 0 0 2px 5px; }
+.tinput.group-name-input { padding-left: var(--space-1); }
+
+/* The group's icon, before its name. With none chosen the way to choose one
+   rests faint. */
+.icon-btn.group-icon-btn { flex: none; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border-radius: 12px; }
+/* Chosen, it sits on a tile tinted with its own colour (set inline), which
+   brightens under the pointer rather than giving way to the button's fill. */
+.group-icon-btn:not(.is-empty):hover { filter: brightness(1.25); }
+.group-icon-btn.is-empty { color: var(--faint); opacity: .55; }
+.group-head:hover .group-icon-btn.is-empty, .group-icon-btn.is-empty:focus-visible { opacity: 1; }
+.move-menu.group-icon-menu { max-width: none; width: 268px; max-height: 380px; }
+.group-icon-colors { display: grid; grid-template-columns: repeat(6, 1fr); justify-items: center; row-gap: var(--space-4); padding: var(--space-3) var(--space-3) var(--space-4); }
+.group-icon-color { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-pill); cursor: pointer; }
+.group-icon-color.is-on { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--ink); }
+.group-icon-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; padding-bottom: var(--space-2); }
+.icon-btn.group-icon-choice { width: 100%; aspect-ratio: 1; display: grid; place-items: center; padding: 0; }
+.group-icon-choice.is-on { background: var(--well); box-shadow: inset 0 0 0 1px var(--rule-strong); }
+/* A group's two totals in one cell, ending where the figures column does:
+   actual on top, the brighter and bigger, and the plan quietly under it. Over
+   budget, the breach owns the actual figure. */
+.group-money { text-align: right; padding-right: 9px; line-height: 1.3; }
+.group-actual { font-size: var(--text-16); font-weight: 700; color: var(--ink); }
 .group-actual.is-over { color: var(--breach-ink); }
-.group-diff-cell { text-align: right; }
+.group-alloc { font-size: var(--text-12); font-weight: 500; color: var(--muted); }
 /* No rule here either: this only ever sits directly under the group
    header, which already draws one. */
 .group-empty {
@@ -269,7 +313,7 @@
   background: transparent; border-radius: 0; transition: background-color .12s;
 }
 .drag-handle:hover { background: var(--well); }
-.drag-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--well); }
+.drag-handle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; background: var(--well); }
 
 /* The group card's handle is a corner of that card rather than a control
    floating inside it: it is filled with --board against the card's --raised,
@@ -281,8 +325,8 @@
    the card clips, so its inner edge is where the handle has to meet it.
    A collapsed group's header IS the whole card, so its handle owns the
    bottom-left corner too. */
-.drag-handle-group { border-radius: calc(var(--radius-lg) - 1px) 0 0 0; }
-.drag-handle-group.is-collapsed { border-bottom-left-radius: calc(var(--radius-lg) - 1px); }
+.drag-handle-group { border-radius: calc(var(--radius) - 1px) 0 0 0; }
+.drag-handle-group.is-collapsed { border-bottom-left-radius: calc(var(--radius) - 1px); }
 
 /* The group handle is part of the header band, so it wears the header's fill
    (see .group-head above). It has to be declared here, after .drag-handle,
@@ -291,12 +335,11 @@
    the one that would otherwise take it. Hover is spelled out for the same
    reason: .drag-handle:hover would otherwise wash the header's fill away. */
 .group-head-handle, .group-head-handle:hover { background: var(--wash-head); transition: background-color .14s; }
-.group-head-handle.is-over, .group-head-handle.is-over:hover { background: var(--wash-breach); }
 /* The handle closes the header band with the same rule the band itself draws,
    and drops it for the same reason: a collapsed group has nothing below its
    header to be divided from. .drag-handle resets the border entirely, so this
    has to come after it. */
-.group-head-handle { border-bottom: 1px solid var(--rule-strong); }
+.group-head-handle { border-bottom: 1px solid var(--rule-faint); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
 .group-head-handle.is-collapsed { border-bottom: none; }
 
 /* The copy / start-empty option cards in the new-month dialog. The fill and
@@ -312,7 +355,7 @@
 .copy-opt:hover { box-shadow: var(--shadow-sm); }
 /* The focusable element is the off-screen radio inside the card, so the ring
    has to come from the card that the user is actually looking at. */
-.copy-opt:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.copy-opt:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .copy-opts { display: flex; flex-direction: column; gap: var(--space-4); margin-bottom: 18px; }
 /* The tick sits on --accent, so it has to use the ink that theme picked for it:
    plain white measures 1.46:1 on lime and 1.67:1 on cyan, i.e. invisible. */
@@ -336,16 +379,16 @@
 .acct-chip {
   position: relative; display: inline-flex; align-items: center; gap: 6px;
   padding: 3px 8px 3px 8px; border-radius: 999px; font-size: var(--text-11); font-weight: 500;
-  color: var(--ink-2); background: var(--well); border: 1px solid var(--rule);
+  color: var(--ink-2); background: var(--well); border: 1px solid var(--rule-strong);
   max-width: 100%; cursor: pointer;
   transition: background-color .12s, border-color .12s, color .12s, box-shadow .12s;
 }
-.acct-chip:hover { border-color: var(--rule-strong); color: var(--ink); }
+.acct-chip:hover { border-color: var(--edge-hover); color: var(--ink); }
 /* The chip's real focus target is the invisible select stretched across it, so
    the ring has to go on the chip: a :focus-visible outline on the select is
    painted on an opacity: 0 box and shows nothing at all. The select's own
    outline is dropped so there is exactly one indicator. */
-.acct-chip:focus-within { box-shadow: var(--ring); border-color: var(--accent); color: var(--ink); }
+.acct-chip:focus-within { box-shadow: var(--ring); border-color: var(--focus); color: var(--ink); }
 .acct-chip-empty { color: var(--faint); background: transparent; border: 1px dashed var(--rule-strong); }
 .acct-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 130px; }
 .acct-chip select {
@@ -363,8 +406,6 @@
 .budget-row:focus-within .row-actions, .income-row:focus-within .row-actions, .set-row:focus-within .row-actions { opacity: 1; pointer-events: auto; }
 /* The item row's pair, stacked rather than side by side. Declared after
    .row-actions so the gap it drops to zero is actually dropped. */
-.row-actions-stack { flex-direction: column; align-items: flex-end; justify-content: center; gap: 0; }
-.row-actions-end { justify-content: flex-end; }
 /* The Move menu is portalled to the body, so the row that owns it loses :hover
    the instant the pointer travels into the menu. This pins the actions visible
    for as long as the menu is open. */
@@ -389,3 +430,33 @@
   border-left: 1px solid var(--rule);
 }
 .wallet-btn .wallet-warn { width: 7px; height: 7px; border-radius: 99px; background: var(--breach); flex: none; box-shadow: 0 0 0 3px var(--breach-soft); }
+
+/* The Add spend fields in an entry tray read as fields before the pointer
+   finds them, like a .tray field; hover and focus are the shared ones in
+   controls.css. */
+.group-card .entry-add-row :is(.minput, .tinput) { background-color: var(--well); border-color: var(--rule-faint); }
+
+/* An item's bar, with its number of entries after it. */
+.item-bar-line { display: flex; align-items: center; gap: var(--space-3); }
+.item-bar-line .group-bar { flex: 0 1 96px; }
+.item-left { position: relative; top: -3px; flex: none; font-size: var(--text-11); color: var(--muted); white-space: nowrap; }
+.item-left.is-over { color: var(--breach-ink); }
+/* The row's options, in a column of their own after the money, centred and
+   always in view. Each is just its icon, which takes a colour of its own when
+   the pointer is on it. */
+.row-actions.row-actions-column { flex-direction: column; justify-content: center; gap: var(--space-1); opacity: 1; pointer-events: auto; }
+.icon-btn.row-icon { width: auto; height: auto; padding: 3px; border-radius: 4px; }
+.icon-btn.row-icon:hover:not(:disabled) { background: transparent; }
+/* The move arrow's door reaches the icon's right edge, past the bin's body, so
+   it takes a little extra padding on that side to line up with the bin. The
+   button centres, so 4px of padding is 2px of shift. */
+.icon-btn.row-icon.is-move { padding-right: 7px; }
+.icon-btn.row-icon.is-delete:hover:not(:disabled) { color: var(--breach-ink); }
+.icon-btn.row-icon.is-move:hover:not(:disabled) { color: var(--ink); }
+.icon-btn.row-icon.is-savings:hover:not(:disabled), .icon-btn.row-icon.is-savings.is-on { color: var(--money-in); }
+
+/* ---- smooth open and close (Collapse in MonthGroups.jsx) ------------------ */
+.collapse { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 220ms ease, opacity 180ms ease; }
+.collapse.is-open { grid-template-rows: 1fr; opacity: 1; }
+.collapse-inner { min-height: 0; }
+.collapse-inner.is-moving { overflow: hidden; }

@@ -68,7 +68,7 @@ const OWNED = {
   "object-row-meta": "ObjectRow", "object-row-figs": "ObjectRow",
   "object-row-figure": "ObjectRow", "object-row-figure-sub": "ObjectRow",
 
-  "modal-veil": "Modal", modal: "Modal", "dialog-actions": "ConfirmDialog",
+  "modal-veil": "Modal", modal: "Modal", "dialog-actions": "ConfirmDialog or ChoiceDialog",
   "sheet-veil": "Sheet", sheet: "Sheet", "sheet-head": "Sheet", "sheet-body": "Sheet", "sheet-close": "Sheet",
 
   "chart-card": "ChartCard", "chart-rule": "ChartCard", "chart-head": "ChartCard",
@@ -77,9 +77,12 @@ const OWNED = {
   avatar: "Avatar",
   "pill-diff": "DiffPill", "pill-diff-ontrack": "DiffPill", "pill-diff-breach": "DiffPill",
   "mini-bar": "MiniBar", "mini-bar-fill": "MiniBar",
+  spinner: "Spinner",
 
   "field-wrap": "MoneyInput",
   "field-chip": "FieldChip", "field-chip-tight": "FieldChip",
+
+  "date-pick": "DatePick", "date-pick-btn": "DatePick", "date-pick-input": "DatePick",
 };
 
 /* ------------------------------------------------------------------

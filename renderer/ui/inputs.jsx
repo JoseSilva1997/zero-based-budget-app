@@ -1,5 +1,5 @@
 /* ============================================================
-   The editable primitives: an amount, a day of the month, and a name.
+   The editable primitives: an amount, an entry's date, and a name.
 
    All three are borderless and look like plain text until they are engaged,
    all three commit on blur and on Enter, and all three abandon on Escape.
@@ -7,7 +7,7 @@
    learns the behaviour once and it holds in every cell of the budget.
    ============================================================ */
 import { useState, useEffect, useRef } from 'react';
-import { cx, daysInMonth, evalMoney, fmt, isExpr, parseMoney } from '../lib/index.js';
+import { cx, entryDayLabel, evalMoney, fmt, isExpr, parseEntryDay, parseMoney, stepEntryDate } from '../lib/index.js';
 
 /* ---- column-wise keyboard navigation ------------------------------------
    Budgeting is a column of numbers, so Enter should behave the way it does in
@@ -115,38 +115,61 @@ function MoneyInput({ value, onCommit, currency = "$", className = "", placehold
   );
 }
 
-/* ---- day-of-month editor (1..last day of the month) ---------------------
-   'onEnter' makes Enter submit rather than just blur, and receives the clamped
-   day directly: the commit that goes with it only lands in state after this
-   keystroke. */
-function DayField({ day, monthId, onCommit, onEnter, inputRef, autoFocus = false, title = "Day of month", tray = false }) {
-  const [txt, setTxt] = useState(String(day));
-  useEffect(() => { setTxt(String(day)); }, [day]);
-  const clampTo = (n) => Math.max(1, Math.min(daysInMonth(monthId), n));
-  const parsed = () => {
-    const n = parseInt(txt, 10);
-    return Number.isInteger(n) ? n : day;
+/* ---- entry-date editor ---------------------------------------------------
+   A month takes dates from the 1st of the month before to its own last day
+   (its budget is made on the last Friday of the month before). The field
+   holds a full "YYYY-MM-DD" and shows the day alone in the month itself, or
+   "30 Oct" in the month before ('withMonth' always shows the month). Typing a day keeps the month the date is in;
+   a month can follow it ("30 oct", "30/10"). The arrows step a day at a time,
+   across into the month before and back, held inside that range.
+
+   'onCommit' is called only when the date changed, so touching the field
+   never writes. 'onEnter' makes Enter submit rather than just blur, and
+   receives the date directly: the commit that goes with it only lands in
+   state after this keystroke. */
+function DayField({ date, monthId, onCommit, onEnter, inputRef, autoFocus = false, title = "Date spent", tray = false, withMonth = false }) {
+  const label = entryDayLabel(date, monthId, withMonth);
+  const [txt, setTxt] = useState(label);
+  // The date the arrows reached: its label alone can't say which month a bare
+  // day is in once a step has crossed between the two.
+  const [stepped, setStepped] = useState(null);
+  const done = useRef(false);
+  useEffect(() => { setTxt(label); setStepped(null); }, [label]);
+  const shown = stepped || date;
+  // Text that can't be read, or that is still the label, keeps the date as it
+  // is: an existing entry outside the range is never moved by a touch.
+  const parsed = () => (txt === entryDayLabel(shown, monthId, withMonth) ? shown : parseEntryDay(txt, monthId, shown) || date);
+  const resolve = () => {
+    const v = parsed();
+    setStepped(null);
+    setTxt(entryDayLabel(v, monthId, withMonth));
+    return v;
   };
-  const clamp = () => {
-    const n = clampTo(parsed());
-    setTxt(String(n));
-    return n;
+  const commit = () => {
+    const v = resolve();
+    if (v !== date) onCommit(v);
+    return v;
   };
   // Arrows nudge the shown value only; like typing, it commits on blur/Enter -
   // so holding an arrow on an existing entry is not one database write per step.
-  const step = (delta) => setTxt(String(clampTo(parsed() + delta)));
+  const step = (delta) => {
+    const v = stepEntryDate(monthId, parsed(), delta);
+    setStepped(v);
+    setTxt(entryDayLabel(v, monthId, withMonth));
+  };
   return (
     <input ref={inputRef} autoFocus={autoFocus} className={cx("minput num day", tray && "tray")} value={txt} inputMode="numeric" title={title} aria-label={title}
-      onChange={(e) => setTxt(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))}
-      onFocus={(e) => e.target.select()}
-      onBlur={() => onCommit(clamp())}
+      onChange={(e) => setTxt(e.target.value.replace(/[^0-9a-zA-Z /.-]/g, "").slice(0, 10))}
+      onFocus={(e) => { done.current = false; e.target.select(); }}
+      onBlur={() => { if (!done.current) commit(); done.current = false; }}
       onKeyDown={(e) => {
+        // Enter and Escape have already settled the field, so the blur that
+        // follows them must not commit again from this render's stale text.
         if (e.key === "Enter") {
-          const n = clamp();
-          onCommit(n);
-          if (onEnter) onEnter(n); else e.target.blur();
+          const v = commit();
+          if (onEnter) onEnter(v); else { done.current = true; e.target.blur(); }
         }
-        if (e.key === "Escape") { setTxt(String(day)); e.target.blur(); }
+        if (e.key === "Escape") { done.current = true; setStepped(null); setTxt(label); e.target.blur(); }
         if (e.key === "ArrowUp" || e.key === "ArrowDown") {
           e.preventDefault(); // otherwise the caret jumps to one end of the field
           step(e.key === "ArrowUp" ? 1 : -1);
@@ -161,12 +184,12 @@ function DayField({ day, monthId, onCommit, onEnter, inputRef, autoFocus = false
 /* No `style` prop on any of the three fields in this file: static rules belong
    in a class. Inline styling is reserved for values only known at runtime,
    which is what Avatar's own style is (its size prop and its member's colour). */
-function TextInline({ value, onCommit, className = "", placeholder = "", col, label, allowEmpty = false }) {
+function TextInline({ value, onCommit, className = "", placeholder = "", col, label, allowEmpty = false, disabled, maxLength, autosize = false }) {
   const [txt, setTxt] = useState(value);
   useEffect(() => { setTxt(value); }, [value]);
-  return (
+  const field = (
     <input className={`tinput ${className}`} value={txt} placeholder={placeholder}
-      data-col={col} aria-label={label}
+      data-col={col} aria-label={label} disabled={disabled} maxLength={maxLength}
       onChange={(e) => setTxt(e.target.value)}
       onBlur={() => onCommit(allowEmpty ? txt.trim() : txt.trim() || value)}
       onKeyDown={(e) => {
@@ -177,6 +200,16 @@ function TextInline({ value, onCommit, className = "", placeholder = "", col, la
         }
         if (e.key === "Escape") { setTxt(value); e.target.blur(); }
       }} />
+  );
+  if (!autosize) return field;
+  /* As wide as its text: a hidden copy of the text, set in the same classes,
+     gives the shared grid cell its width, and the field fills the cell. It
+     shrinks again when the room runs out (see .autosize in controls.css). */
+  return (
+    <span className="autosize">
+      <span className={`tinput autosize-ghost ${className}`} aria-hidden="true">{txt || placeholder}</span>
+      {field}
+    </span>
   );
 }
 

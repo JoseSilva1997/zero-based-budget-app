@@ -37,6 +37,17 @@
                            preload turns this into a resolved
                            { status: 'needs_bank', ... }; see
                            ImportAddOutcome.)
+   'import:guessAccount' { text }
+                        -> { accountId: number | null }: the account a
+                           statement is most likely for, before it is sent,
+                           to start the upload's "which account" dialog on.
+                           The one account whose bank's format reads the
+                           file's header and, where the file names its
+                           account (Lloyds, NatWest), whose recorded
+                           account number that is; for a file that names
+                           none (Monzo, Revolut), the one account on that
+                           format. null when it could be more than one, or
+                           none. Writes nothing.
    'import:removeFile'  { fileId } -> { ok: true }. Its rows go with it.
    'import:updateRow'   { rowId, patch: ImportRowPatch }
                         -> { ok: true }. patch: any of categoryId, name,
@@ -98,6 +109,7 @@ import {
   confirmBatch,
   discardBatch,
   getReview,
+  guessAccount,
   listImports,
   refundOptions,
   removeFile,
@@ -115,6 +127,7 @@ import {
 import type {
   Bank,
   BankPreset,
+  ImportAccountGuess,
   ImportAddedFile,
   ImportConfirmResult,
   ImportHistoryRow,
@@ -140,6 +153,12 @@ export function registerImportIpc(): void {
         text: String(p.text ?? ''),
       })
     )
+  );
+
+  ipcMain.handle('import:guessAccount', (_e, p: { text: string }) =>
+    guardAsync(async (): Promise<ImportAccountGuess> => ({
+      accountId: guessAccount(getDb(), String(p?.text ?? '')),
+    }))
   );
 
   ipcMain.handle('import:removeFile', (_e, p: { fileId: number }) =>

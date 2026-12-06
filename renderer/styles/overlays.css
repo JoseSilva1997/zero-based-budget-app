@@ -23,6 +23,13 @@
 /* Hover and keyboard focus look the same: this menu is walked with arrow keys
    as often as it is clicked. */
 .move-menu-item:hover, .move-menu-item:focus-visible { background: var(--well); }
+/* A destructive item (the month's "Delete Mon YYYY…"). The failure ramp and
+   nothing else, per the One Red Rule: label and glyph in --breach-ink, and
+   --breach-soft under the pointer or the keyboard. Louder on purpose than the
+   grey trash icons on rows, which only turn red under the pointer. */
+.move-menu-item.is-danger { justify-content: flex-start; color: var(--breach-ink); }
+.move-menu-item.is-danger > svg { flex: none; }
+.move-menu-item.is-danger:hover, .move-menu-item.is-danger:focus-visible { background: var(--breach-soft); }
 /* A footnote under the groups, ruled off so it is not read as one more row:
    the move belongs to the category, so it reaches every month. */
 .move-menu-note {
@@ -31,7 +38,7 @@
 }
 
 /* Modal */
-.modal-veil { position: fixed; inset: 0; background: rgba(0,0,0,0.62); backdrop-filter: blur(4px); display: grid; place-items: center; z-index: 60; animation: veil .18s ease; }
+.modal-veil { position: fixed; inset: 0; background: rgba(0,0,0,0.5); backdrop-filter: blur(3px); display: grid; place-items: center; z-index: 60; animation: veil .18s ease; }
 @keyframes veil { from { opacity: 0; } }
 .modal { background: var(--raised); border: 1px solid var(--rule); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); width: 460px; max-width: calc(100vw - 40px); padding: 26px; animation: pop .22s; }
 /* The curve lives on the keyframe rather than on each caller, so every user of
@@ -55,7 +62,7 @@
 
    It takes the modal's `pop` rather than a keyframe of its own: a centred
    surface arriving from an edge would travel further than it settles. */
-.sheet-veil { position: fixed; inset: 0; background: rgba(0,0,0,0.62); backdrop-filter: blur(4px); display: grid; place-items: center; z-index: 70; animation: veil .2s ease; }
+.sheet-veil { position: fixed; inset: 0; background: rgba(0,0,0,0.5); backdrop-filter: blur(3px); display: grid; place-items: center; z-index: 70; animation: veil .2s ease; }
 /* Centred by the veil's own grid rather than by margins, so the height can
    stay auto: a sheet with two wallets in it is as tall as two wallets, and
    only a sheet with more than a screenful takes the cap and scrolls. */
@@ -69,6 +76,7 @@
   display: flex; flex-direction: column; overflow: hidden; animation: pop .24s;
 }
 .sheet-head { display: flex; align-items: center; gap: var(--space-6); padding: 18px var(--space-7); border-bottom: 1px solid var(--rule); }
+.sheet-foot { flex: none; padding: var(--space-5) var(--space-7); border-top: 1px solid var(--rule); }
 .sheet-body { overflow-y: auto; padding: var(--space-7) var(--space-7) var(--space-8); flex: 1; }
 .sheet-body::-webkit-scrollbar, .scroll-list::-webkit-scrollbar { width: 10px; }
 /* The thumb is ringed in the surface behind it, which is the one thing that

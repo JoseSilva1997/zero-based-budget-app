@@ -30,8 +30,8 @@ function moneyOk(v) {
   return Number.isFinite(r) ? { ok: true, value: r } : moneyFail("range");
 }
 
-/* Half the world writes 12,50 for twelve and a half, and the app offers €, ¥
-   and ₹, so a comma has to mean something. Thousands grouping wins where the
+/* Half the world writes 12,50 for twelve and a half, and the app offers €, so
+   a comma has to mean something. Thousands grouping wins where the
    digits say so (1,234); a trailing one- or two-digit group is decimal; and
    anything that could honestly be read either way is refused, not guessed. */
 function normalizeNumber(lex) {

@@ -20,7 +20,7 @@
   transition: color .15s ease, border-color .15s ease, background .15s ease;
 }
 .debug-fab-btn:hover { color: var(--ink-2); border-color: var(--rule-strong); }
-.debug-fab-btn.on { color: var(--accent); border-color: var(--accent); }
+.debug-fab-btn.on { color: var(--accent-ink); border-color: var(--accent); }
 .debug-fab-btn:active { cursor: grabbing; }
 
 .debug-menu {

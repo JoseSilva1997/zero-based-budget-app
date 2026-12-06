@@ -57,7 +57,7 @@ const month = (allocated, actual, income) => ({
 const mount = (mo) => {
   const host = document.createElement('div');
   document.body.appendChild(host);
-  createRoot(host).render(createElement(MonthBar, { mo, currency: '£' }));
+  createRoot(host).render(createElement(MonthBar, { mo, members: [{ id: 'm1', name: 'Alex', color: '#38bdf8' }], currency: '£' }));
   return host;
 };
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -100,6 +100,14 @@ window.__runTests = async () => {
   check('no fill carries an outline',
     [...partial.querySelectorAll('.bar-region')].every((n) => !n.className.includes('is-plan')));
   check('partial draws no income mark', partial.querySelectorAll('.bar-mark-tick').length === 0);
+  // The bar only draws the three figure cards above it, so the line over it
+  // carries no name of its own ("Budget pacing" was dropped), just the key.
+  const head = partial.querySelector('.bar-head');
+  check('the bar head has no label', !partial.textContent.includes('Budget pacing') &&
+    head.children.length === 1 && head.firstElementChild.className === 'bar-keys', head.textContent);
+  check('the bar head keeps the key',
+    head.textContent.includes('Spent') && head.textContent.includes('Allocated') && !head.textContent.includes('Over'),
+    head.textContent);
 
   // Settled: nothing is left to allocate, so the plan reaches the end of the
   // track and there is no bare remainder to read.
@@ -123,9 +131,11 @@ window.__runTests = async () => {
   check('over-allocated fills all start at the track edge', anchored(over));
   check('over-allocated fills nest', nested(over), widths(over).join(' | '));
   // The mark paints; the copy has to say why. Without this, a regression
-  // pinning "remaining" in every state would still pass everything else in
+  // pinning "left to assign" in every state would still pass everything else in
   // this case.
-  check('over-allocated says over-allocated', over.textContent.includes('over-allocated'), over.textContent);
+  check('over-allocated says over income', over.textContent.includes('over income'), over.textContent);
+  check('a breach adds Over to the key', over.querySelector('.bar-keys').textContent.includes('Over'),
+    over.querySelector('.bar-keys').textContent);
 
   // The case three fix rounds were spent getting right: income 4200,
   // allocated 3400, actual 4500. The allocation never exceeded income, so
@@ -136,8 +146,8 @@ window.__runTests = async () => {
   const beyond = mount(month(3400, 4500, 4200));
   await tick();
   check('beyond-but-not-over-allocated draws the income mark', beyond.querySelectorAll('.bar-mark-tick').length === 1);
-  check('beyond-but-not-over-allocated still says remaining',
-    beyond.textContent.includes('remaining') && !beyond.textContent.includes('over-allocated'),
+  check('beyond-but-not-over-allocated still says left to assign, and over plan',
+    beyond.textContent.includes('left to assign') && !beyond.textContent.includes('over income') && beyond.textContent.includes('over plan'),
     beyond.textContent);
   // Both breach spans are live here (the overspend clears the plan and then
   // clears income too), and stacking them is what makes them read as one
@@ -150,12 +160,34 @@ window.__runTests = async () => {
     paints(beyond).join(' | '));
   check('beyond fills all start at the track edge', anchored(beyond));
   check('beyond fills nest', nested(beyond), widths(beyond).join(' | '));
+  // Rent is over its allocation here, and the bar still says nothing about
+  // items: the over-budget strip that used to sit under it was removed, and
+  // the overspend is read off the bar and the item's own row instead.
+  check('an item over budget draws no over-budget strip',
+    beyond.querySelectorAll('.bar-over').length === 0 && !beyond.textContent.includes('over budget'),
+    beyond.textContent);
 
   // Nothing at all: the invitation, and no regions to paint.
   const empty = mount(month(0, 0, 0));
   await tick();
   check('empty paints no regions', paints(empty).length === 0);
   check('empty invites income', empty.textContent.includes("Add this month's income"), empty.textContent);
+  // A blank month is not a balanced one. Zero income less zero planned is
+  // zero left, which once read as "balanced" and congratulated every empty
+  // month.
+  check('empty does not call itself assigned', !empty.textContent.includes('Fully assigned'), empty.textContent);
+
+  // Every penny of the income has a job: the resting success, said in words.
+  check('settled says fully assigned', settled.textContent.includes('Fully assigned'), settled.textContent);
+
+  // A structure copied ahead of payday: a plan and no income. Nothing for the
+  // plan to be bigger than yet, so no red and no fills, just the hollow track
+  // and what is planned.
+  const waiting = mount(month(2000, 0, 0));
+  await tick();
+  check('waiting paints no regions', paints(waiting).length === 0, paints(waiting).join(' | '));
+  check('waiting is not over income', !waiting.textContent.includes('over income'), waiting.textContent);
+  check('waiting says what is planned', waiting.textContent.includes('waiting for income'), waiting.textContent);
 
   // The bar itself must not be announced: every figure it encodes is text
   // beside it. aria-hidden now sits on .bar-wrap, since the mark's tick is

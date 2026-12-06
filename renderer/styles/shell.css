@@ -133,12 +133,16 @@ button.brand-mark:hover .brand-mark-chev, button.brand-mark:focus-visible .brand
    reading the stylesheet for the avatar's size. */
 .avatar {
   border-radius: 50%; flex: none;
-  display: grid; place-items: center; font-weight: 600; color: #fff;
+  display: grid; place-items: center; font-weight: 600; color: var(--on-accent);
 }
+/* The fill is the member's own colour, and white misses 4.5:1 on the lighter
+   ones (green, pink). Avatar measures the fill and adds this class wherever
+   white fails; see inkForFill in lib/color.js. */
+.avatar.is-dark-ink { color: var(--on-ink); }
 
 /* Update notice, at the foot of the sidebar above the household list.
    Filled with the panel's own lift rather than --raised: --raised is a step up
-   from the canvas, and against obsidian's lighter panel it would have made the
+   from the canvas, and against a panel lighter than it it would have made the
    banner read as recessed instead of raised. --nav-hover is the same colour
    the nav items lift to, so the notice sits at the panel's first rung. */
 .update-banner {
@@ -240,29 +244,47 @@ button.brand-mark:hover .brand-mark-chev, button.brand-mark:focus-visible .brand
    cannot fit (deep zoom, a very long currency string) reaching it beats losing
    it. */
 /* The canvas. Its fill is the theme's --canvas-wash, which defaults to a flat
-   --board; obsidian states a radial gradient instead. */
-.main { min-width: 0; overflow-y: auto; overflow-x: auto; height: 100%; background: var(--canvas-wash); }
+   --board; slate states a radial gradient instead. */
+.main { min-width: 0; overflow-y: auto; overflow-x: auto; scrollbar-gutter: stable; height: 100%; background: var(--canvas-wash); }
 .main-inner { max-width: var(--maxw); margin: 0 auto; padding: 30px 38px 80px; }
 
 /* Topbar with month nav */
-.topbar { display: flex; align-items: center; justify-content: space-between; gap: var(--gap); margin-bottom: 42px; }
-.month-nav { display: flex; align-items: flex-end; gap: 14px; }
-.month-nav .icon-btn { align-items: flex-end; }
+.topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-5) var(--gap); margin-bottom: 42px; }
+/* Its width never changes from month to month, so nothing beside or inside it
+   shifts while stepping through: the title and the two date buttons are each
+   wider than their longest text. No min-width on top of that: the parts
+   already fix it, the right-hand pair is pinned right by space-between, and a
+   padded 500px was what wrapped the bar onto two rows at a 1100px window. */
+.month-nav { display: flex; align-items: center; gap: var(--space-4); flex: none; }
+.month-switch, .month-period { display: flex; align-items: center; }
+.month-switch { gap: var(--space-3); }
 .month-step {
-  width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
-  background: var(--raised); border: 1px solid var(--rule-strong); color: var(--ink-2);
-  box-shadow: var(--shadow-sm);
-  transition: color .14s, border-color .14s, box-shadow .14s, transform .14s;
+  width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+  background: transparent; border: 0; color: var(--muted);
+  transition: color .14s, background-color .14s;
 }
-.month-step:hover:not(:disabled) { color: var(--ink); border-color: color-mix(in srgb, var(--accent) 45%, var(--rule-strong)); transform: translateY(-1px); }
-.month-step:disabled { opacity: .4; cursor: default; }
-.month-title { display: flex; flex-direction: column; line-height: 1; }
-.month-title .yr { font-size: var(--text-12); color: var(--muted); letter-spacing: 0.06em; margin-bottom: 4px; font-weight: 500; }
-.month-title .mo { font-size: var(--text-34); font-weight: 600; letter-spacing: -0.025em; }
+.month-step:hover:not(:disabled) { color: var(--ink); background: var(--well); }
+.month-step:disabled { opacity: .35; cursor: default; }
+.month-title { display: flex; flex-direction: column; align-items: center; width: 80px; line-height: 1; }
+.month-title .yr { font-size: var(--text-12); color: var(--muted); letter-spacing: 0.06em; margin-bottom: 3px; font-weight: 500; }
+.month-title .mo { font-size: var(--text-26); font-weight: 600; letter-spacing: -0.025em; }
 .page-title { font-size: var(--text-34); font-weight: 600; letter-spacing: -0.025em; }
+/* The first and last day the month counts, between the title and the next
+   arrow. */
+.month-period { gap: var(--space-3); color: var(--muted); font-size: var(--text-13); }
+.day-picker { position: relative; display: inline-flex; }
+/* min-height: the 3px padding alone left it 23px, under WCAG 2.2's 24px
+   target (2.5.8). */
+.btn.day-picker-btn { width: 68px; min-height: 24px; font-variant-numeric: tabular-nums; padding: 3px var(--space-3); color: var(--ink); border-color: var(--rule); border-radius: var(--radius-3xs); background: var(--raised); }
+/* Under its button and unseen, so the calendar opens from there. */
+.day-picker-input { position: absolute; inset: 0; width: 100%; opacity: 0; pointer-events: none; color-scheme: dark; }
 .page-sub { color: var(--muted); font-size: var(--text-14); margin-top: 4px; }
+/* The month's "…" menu (Delete month), after the dates. It sits inside the
+   nav's fixed minimum width, so showing or hiding it moves nothing else. */
+.month-more-btn.is-open { background: var(--well); color: var(--ink); }
 /* The Wallet / New month pair at the right of the topbar. */
 .topbar-actions { display: flex; gap: var(--space-3); }
+.topbar-actions .btn { white-space: nowrap; }
 
 /* ============================================================
    Month Budget screen furniture that main.jsx composes itself: the
@@ -277,10 +299,6 @@ button.brand-mark:hover .brand-mark-chev, button.brand-mark:focus-visible .brand
    work surface, not one more strip of setup, and the break says so
    before a single row of it is on screen. */
 .section-head.allocations-head { margin-top: 42px; }
-/* The three money columns' labels sit over right-aligned figures, so they are
-   right-aligned too. Scoped to .budget-colhead because "col-right" says
-   nothing about which table it belongs to. */
-.budget-colhead .col-right { text-align: right; }
 
 /* Where a dragged group will land. A bar rather than a hairline: it has to be
    findable at a glance mid-drag. The negative top margin pulls it into the
@@ -294,18 +312,31 @@ button.brand-mark:hover .brand-mark-chev, button.brand-mark:focus-visible .brand
    is the gap between it and the Add group button below. */
 .empty.no-groups { margin-bottom: 14px; }
 
-/* The inline "name your new group" row, which replaces the Add group button
-   while it is open. */
-.panel.new-group-row {
-  display: flex; align-items: center;
-  gap: var(--space-3); padding: var(--space-5) var(--space-6);
+/* The Add group control (AddGroupControl in MonthGroups.jsx), in the
+   Allocations heading's row. Its button never wraps or shrinks, so it is one
+   height closed and open. */
+.btn.add-group-btn { flex: none; white-space: nowrap; }
+/* The open state: the name field and its button. The row is as tall as the
+   button: the field stretches to it, with no vertical padding of its own to
+   make it taller, so opening the field does not move the page. */
+.new-group-row { display: flex; align-items: stretch; gap: var(--space-3); }
+/* The field's own positioning context, so the list hangs off the field.
+   Capped rather than stretched: a group name is a heading, and the row is far
+   wider than one needs. */
+.new-group-combo { position: relative; display: flex; flex: 0 1 300px; min-width: 0; }
+/* Heavier than .tinput's own 500. */
+.tinput.new-group-input { font-weight: 600; padding-block: 0; }
+/* The groups this month has not adopted: the same floating list as quick
+   entry's suggestions (.qe-sugg-list), at least as wide as the field. */
+.new-group-list {
+  position: absolute; top: calc(100% + var(--space-1)); left: 0; min-width: 100%;
+  max-height: 280px; overflow-y: auto; z-index: 30;
+  border: 1px solid var(--rule-strong); border-radius: var(--radius-sm);
+  background: var(--raised); box-shadow: var(--shadow-lg);
 }
-/* Heavier than .tinput's own 500, and capped rather than stretched: a group
-   name is a heading, and the row is far wider than one needs. */
-.tinput.new-group-input { max-width: 320px; font-weight: 600; }
-/* The quiet "+ Add group" affordance. Its ink comes from .btn-quiet in
-   controls.css; only the margin is particular to this button. */
-.add-group-btn { margin-top: var(--space-1); }
+.new-group-option + .new-group-option { border-top: 1px solid var(--rule-faint); }
+/* The keyboard's highlight, and the pointer's. */
+.new-group-option.is-active, .new-group-option:hover { background: var(--well); }
 
 /* ============================================================
    The two screens that stand in for the shell rather than sit inside it.

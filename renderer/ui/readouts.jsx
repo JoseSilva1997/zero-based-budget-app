@@ -1,7 +1,7 @@
 /* ============================================================
    Readouts: small components that show a value and take no input.
    ============================================================ */
-import { cx, fmt, hexToSoft } from '../lib/index.js';
+import { cx, fmt, hexToSoft, inkForFill } from '../lib/index.js';
 import { Icons } from './icons.jsx';
 
 /* ---- tile ---------------------------------------------------------------
@@ -53,11 +53,17 @@ function Stat({ label, figure, note, size = "md", className, children }) {
 }
 
 /* ---- member avatar ------------------------------------------------------ */
+/* Every member avatar in the app is this component, so the initial's ink is
+   decided once, here: white where white reaches 4.5:1 on the member's colour,
+   the dark --on-ink slate (.is-dark-ink) where it does not. The colour is user
+   data, so only JS can measure it. With no colour the fill falls back to
+   --muted, a light grey that white cannot clear, so that takes dark ink too. */
 function Avatar({ member, size = 26 }) {
   const initials = (member?.name || "?").trim().slice(0, 1).toUpperCase();
+  const darkInk = member?.color ? inkForFill(member.color) === "dark" : true;
   /* All four are runtime values: three read the size prop and the fourth the
      member's own colour. .avatar owns the rest. */
-  return <span className="avatar" style={{ width: size, height: size, background: member?.color || "var(--muted)", fontSize: size * 0.42 }}>{initials}</span>;
+  return <span className={cx("avatar", darkInk && "is-dark-ink")} style={{ width: size, height: size, background: member?.color || "var(--muted)", fontSize: size * 0.42 }}>{initials}</span>;
 }
 
 /* ---- difference pill ---------------------------------------------------- */
@@ -76,10 +82,8 @@ function MiniBar({ actual, allocated }) {
   const pct = allocated > 0 ? Math.min(actual / allocated, 1) : (actual > 0 ? 1 : 0);
   const over = actual > allocated + 0.001;
   // Beside an item row a DiffPill says "over" in words, but in the Wallet
-  // the bar stands alone, so it has to say it itself: a name for screen readers,
-  // and a hatch for anyone who cannot tell the breach red from the per-theme
-  // accent fill by colour alone. A bar that is over is always full, so the
-  // stripes never stretch out of shape.
+  // the bar stands alone, so it has to say it itself, in a name for screen
+  // readers.
   const share = allocated > 0 ? actual / allocated : (actual > 0 ? 1 : 0);
   const label = allocated > 0
     ? `${Math.round(share * 100)}% of the budget used${over ? ", over budget" : ""}`
@@ -93,4 +97,13 @@ function MiniBar({ actual, allocated }) {
   );
 }
 
-export { Tile, Stat, Avatar, DiffPill, MiniBar };
+/* ---- spinner ------------------------------------------------------------
+   A small turning ring for a control that is waiting on the main process,
+   drawn inside the button it belongs to and in that button's ink. It says
+   nothing to a screen reader: the button's own aria-busy does. With reduced
+   motion it holds still as a ring with one bright arc. */
+function Spinner() {
+  return <span className="spinner" aria-hidden="true" />;
+}
+
+export { Tile, Stat, Avatar, DiffPill, MiniBar, Spinner };

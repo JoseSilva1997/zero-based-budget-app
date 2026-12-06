@@ -116,11 +116,14 @@ node .claude/skills/screenshot-app/screenshot.mjs \
   --all-screens .claude/skills/screenshot-app/out
 ```
 
-Screenshot the Settings > Appearance panel:
+Settings opens on a hub listing its categories (General, Appearance,
+Household, ...); click a category's name to open its page, and
+`Back to Settings` to return. Screenshot the Settings > Appearance page:
 ```bash
 node .claude/skills/screenshot-app/screenshot.mjs \
   --nav Settings --wait 400 \
-  --shot .claude/skills/screenshot-app/out/settings.png
+  --click Appearance --wait 300 \
+  --shot .claude/skills/screenshot-app/out/settings-appearance.png
 ```
 
 Switch theme, then check two screens against it. Obsidian is the only theme
@@ -128,6 +131,7 @@ the app ships today, so this is mostly a template for when there are more:
 ```bash
 node .claude/skills/screenshot-app/screenshot.mjs \
   --nav Settings --wait 400 \
+  --click Appearance --wait 300 \
   --click Obsidian --wait 300 \
   --shot .claude/skills/screenshot-app/out/settings-obsidian.png \
   --nav "Month Budget" --wait 400 \

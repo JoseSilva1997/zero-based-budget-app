@@ -157,34 +157,9 @@
 .hist-detail-item-actual.is-over { color: var(--breach-ink); font-weight: 600; }
 .hist-detail-foot { display: flex; justify-content: flex-end; margin-top: var(--space-6); }
 
-/* ---- the Month Budget screen's income section ----------------------------
-   The other half of this file: the income table that sits above the
-   Allocations table, whose own rules live in styles/budget.css. */
-/* The income card takes .panel-clip for the same reason the all-months table
-   does: full-width square rows inside a 20px-cornered card. */
-/* The empty income table is EmptyState's inline size - it sits inside a card
-   that is one section of a screen, not alone on a blank one - and needs
-   nothing of its own here. */
+/* ---- the income panel's rows ---------------------------------------------
+   The panel is IncomePanel.jsx; its drawer and form rules are in quickentry.css. */
 
-/* One income row.
-   The geometry deliberately does NOT live on .income-row, which this element
-   also carries. That class is worn by QuickEntry's "Just logged" rows as well,
-   where it draws five entirely different tracks, and it exists in budget.css
-   only to reveal .row-actions on hover. Putting a grid on it would reach into
-   another screen the same way .budget-row would have reached into the History
-   table at the top of this file.
-
-   The member cell is fixed rather than the flexible column: it only
-   ever holds an avatar and a short name, and giving it the 1fr used
-   to strand the source label in the dead air that left behind,
-   nowhere near the member it describes. The label is the free-text
-   field, so the slack belongs to it instead. */
-.income-grid {
-  display: grid; grid-template-columns: 200px 1fr 150px 40px;
-  align-items: center; gap: var(--space-4); padding: 9px var(--space-6);
-}
-/* The divider between rows, which the first row does not get. */
-.income-grid + .income-grid { border-top: 1px solid var(--rule-faint); }
 .income-who { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
 /* No padding shorthand: it would set padding-right too, and
    the .sel rule needs that side to hold the chevron it
@@ -196,15 +171,14 @@ select.income-member {
   padding-top: 3px; padding-bottom: 3px; padding-left: var(--space-1);
   cursor: pointer;
 }
+/* At rest the member is just a name; the chevron shows once it is engaged. */
+.inc-row select.income-member:not(:hover):not(:focus) { background-image: none; }
 /* The source is free text and optional, so it sits a rung below the member
    name it follows rather than matching .tinput's own weight and size. These
    three declarations are a class rather than a style prop because TextInline
    takes none (see the comment at TextInline in ui/inputs.jsx). */
-.tinput.income-label { font-weight: 400; color: var(--ink-2); font-size: var(--text-13); }
+.tinput.income-label { font-weight: 400; color: var(--muted); font-size: var(--text-13); }
+.income-kind + .tinput.income-label { padding-left: var(--space-1); }
 /* Money back from an upload: the label says what it was, and this line,
    under the label, says it isn't earnings and what it gives back for. */
 .income-meta { grid-column: 2 / -1; margin-top: -6px; font-size: var(--text-12); color: var(--muted); }
-.income-add {
-  display: flex; gap: var(--space-2); padding: var(--space-4) var(--space-6);
-  border-top: 1px solid var(--rule-strong); background: var(--board);
-}

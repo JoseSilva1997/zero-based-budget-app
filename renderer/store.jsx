@@ -20,8 +20,8 @@
    undefined for the rest.
    ============================================================ */
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { api, can, hasApi, spentOn, dayFromMonthDay, uploadStatement } from "./lib/api.js";
-import { THEME_IDS, DEFAULT_THEME_ID, buildEmpty, monthLabel } from "./lib/index.js";
+import { api, can, hasApi, guessStatementAccount, uploadStatement } from "./lib/api.js";
+import { THEME_IDS, DEFAULT_THEME_ID, buildEmpty, monthLabel, entryDate } from "./lib/index.js";
 
 const DEFAULT_COLOR = "#7a7a7a";
 const StoreContext = createContext(null);
@@ -34,7 +34,7 @@ const REFUSED = Object.freeze({ ok: false, value: undefined });
 
 function treeToBlobMonth(tree) {
   // The SQL tree already uses the UI field names; key the month by its string.
-  return { id: tree.month, incomes: tree.incomes, groups: tree.groups };
+  return { id: tree.month, period: tree.period, incomes: tree.incomes, groups: tree.groups };
 }
 
 function settingsFromBootstrap(bs) {
@@ -84,7 +84,10 @@ function normActualPatch(monthKey, p) {
   if ("amount" in p) out.amount = p.amount;
   if ("name" in p) out.name = p.name;
   if ("note" in p) out.note = p.note;
-  if ("date" in p) out.spent_on = spentOn(monthKey, dayFromMonthDay(p.date));
+  // A full "YYYY-MM-DD", written as it is: one in the month before keeps its
+  // month and year. Only a date edit sends it, so a name, note or amount
+  // edit never moves an entry.
+  if ("spent_on" in p) out.spent_on = entryDate({ spent_on: p.spent_on }, monthKey);
   return out;
 }
 
@@ -298,6 +301,10 @@ export function StoreProvider({ children }) {
             return;
           }
 
+          case "setPeriod":
+            await api.monthSetPeriod(idForKey(mk), A.patch);
+            return refreshMonth(mk);
+
           case "addIncome": {
             const row = await api.incomeAdd(idForKey(mk), Number(A.memberId));
             await refreshMonth(mk);
@@ -316,8 +323,11 @@ export function StoreProvider({ children }) {
           case "setItemAccount":
             await api.itemUpdate(Number(A.itemId), { account: idify(A.account) });
             return refreshMonth(mk);
+          // 'scope' is what the line's rename question answered: "all" or
+          // "fromMonth", which gives this month on a new category. Either way
+          // the month is re-read, so the line shows the category it now has.
           case "renameItem":
-            await api.itemUpdate(Number(A.itemId), { name: A.name });
+            await api.itemUpdate(Number(A.itemId), A.scope ? { name: A.name, scope: A.scope } : { name: A.name });
             return refreshMonth(mk);
 
           case "renameGroup":
@@ -329,6 +339,9 @@ export function StoreProvider({ children }) {
             await api.groupUpdate(Number(A.groupId), { collapsed: !(g && g.collapsed) });
             return refreshMonth(mk);
           }
+          case "setGroupIcon":
+            await api.groupUpdate(Number(A.groupId), A.patch);
+            return refreshMonth(mk);
           case "setSavings":
             await api.groupUpdate(Number(A.groupId), { isSavings: !!A.value });
             return refreshMonth(mk);
@@ -338,7 +351,7 @@ export function StoreProvider({ children }) {
               amount: A.amount,
               name: A.name || "",
               note: A.note || "",
-              spent_on: spentOn(mk, A.day),
+              spent_on: entryDate({ spent_on: A.date }, mk),
             });
             await refreshMonth(mk);
             return row;
@@ -350,13 +363,14 @@ export function StoreProvider({ children }) {
             await api.actualRemove(Number(A.id));
             return refreshMonth(mk);
 
+          // Adopts the group by that name into this month, or makes a new one.
           case "addGroup": {
             const row = await api.groupAdd(idForKey(mk), A.name);
             await refreshMonth(mk);
             return row;
           }
           case "deleteGroup":
-            // Groups are shared by every month: this takes it out of this one.
+            // Groups are shared by every month: this month un-adopts it.
             await api.groupDelete(Number(A.groupId), idForKey(mk));
             return refreshMonth(mk);
           case "addItem": {
@@ -389,6 +403,14 @@ export function StoreProvider({ children }) {
           case "reorderGroup":
             await api.groupReorder(idForKey(mk), Number(A.groupId), Number(A.targetId), !!A.after);
             return refreshMonth(mk);
+          case "swapGroups":
+            await api.groupSwap(idForKey(mk), Number(A.groupId), Number(A.targetId));
+            return refreshMonth(mk);
+          // Into column 0 (left) or 1 (right), before 'beforeId', or at its end.
+          case "moveGroup":
+            await api.groupMove(idForKey(mk), Number(A.groupId), A.column === 1 ? 1 : 0,
+              A.beforeId == null ? null : Number(A.beforeId));
+            return refreshMonth(mk);
           case "reorderItem":
             await api.itemReorder(Number(A.groupId), Number(A.itemId), Number(A.targetId));
             return refreshMonth(mk);
@@ -396,7 +418,8 @@ export function StoreProvider({ children }) {
             await api.itemMove(
               Number(A.itemId),
               Number(A.toGroupId),
-              A.targetId == null ? null : Number(A.targetId)
+              A.targetId == null ? null : Number(A.targetId),
+              A.scope
             );
             return refreshMonth(mk);
 
@@ -512,6 +535,15 @@ export function StoreProvider({ children }) {
     return list.map((c) => ({ ...c, monthLabel: monthLabel(c.month).short }));
   }, [idForKey]);
 
+  /* The global groups the ACTIVE month has not adopted, for the Add group
+     field to offer. */
+  const unadoptedGroups = useCallback(async () => {
+    if (!hasApi() || !stateRef.current) return [];
+    const id = idForKey(stateRef.current.activeMonth);
+    if (id == null) return [];
+    return api.groupsUnadopted(id);
+  }, [idForKey]);
+
   /* Past spending-entry names for the central quick-entry field. The month is
      the ACTIVE one, because that is where a chosen suggestion has to land. */
   const entrySuggestions = useCallback(async (query) => {
@@ -549,6 +581,7 @@ export function StoreProvider({ children }) {
     review: (key) => api.importReview(idForKey(key)),
     history: (key) => api.importHistory(idForKey(key)),
     upload: (key, accountId, file) => uploadStatement(idForKey(key), Number(accountId), file),
+    guessAccount: (file) => guessStatementAccount(file),
     removeFile: (fileId) => api.importRemoveFile(Number(fileId)),
     updateRow: (rowId, patch) => api.importUpdateRow(Number(rowId), patch),
     refundOptions: (rowId, query) => api.importRefundOptions(Number(rowId), String(query)),
@@ -563,8 +596,15 @@ export function StoreProvider({ children }) {
       await refreshMonth(key);
     },
     banks: () => api.banks(),
-    /* An account's bank, chosen or named inline in its drop zone. A new bank
-       is created first, so the account can point at it. */
+    /* The bank connection (main/ipc/bankSync.ts): its linked accounts, and a
+       month's transactions, from a chosen start date ("YYYY-MM-DD"; the
+       month's 1st when none), fetched into the upload like a statement. */
+    canFetchFromBank: () => can('bankSyncStatus'),
+    bankStatus: async () => (can('bankSyncStatus') ? api.bankSyncStatus() : null),
+    fetchFromBank: (key, accountId, from, to, bankKeys) => api.bankSyncFetch(idForKey(key), Number(accountId), from || null, to || null, bankKeys || null),
+    /* An account's bank, chosen or named on its file's line in the "which
+       account" dialog. A new bank is created first, so the account can
+       point at it. */
     setUpBank: async ({ accountId, bankId, newBank, product }) => {
       let id = bankId;
       if (id == null) id = (await api.bankCreate(newBank.name, newBank.preset)).id;
@@ -586,6 +626,7 @@ export function StoreProvider({ children }) {
     backupNow,
     trends,
     reusableItems,
+    unadoptedGroups,
     entrySuggestions,
     categories,
     previewMerge,

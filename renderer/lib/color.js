@@ -18,4 +18,28 @@ function hexToSoft(hex) {
   return `rgba(${r}, ${g}, ${b}, 0.20)`;
 }
 
-export { hexToSoft };
+/* The colours a member or an account can be given, in the order Settings
+   offers them and cycles through for a new record. Here rather than in
+   Settings so that tests/avatar-ink-electron.cjs checks the same list. */
+const MEMBER_COLORS = ["#2fbf87", "#f0894e", "#5b8def", "#a87bf0", "#e0b84a", "#fb5e7e"];
+
+/* WCAG 2.x relative luminance of a #rrggbb literal. */
+function luminance(hex) {
+  const h = hex.replace("#", "");
+  const [r, g, b] = [0, 2, 4]
+    .map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/* Which ink a glyph drawn on a `hex` fill takes: "light" (white, --on-accent)
+   wherever white reaches WCAG AA's 4.5:1 on it, "dark" (--on-ink, a dark
+   slate) everywhere else. White first, because it is what every other filled
+   chip in the app carries; dark only where white cannot be read. Takes a hex
+   literal only, like hexToSoft. */
+function inkForFill(hex) {
+  const whiteRatio = 1.05 / (luminance(hex) + 0.05);
+  return whiteRatio >= 4.5 ? "light" : "dark";
+}
+
+export { hexToSoft, inkForFill, MEMBER_COLORS };

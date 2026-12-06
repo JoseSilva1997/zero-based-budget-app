@@ -11,6 +11,39 @@
    it wins.
    ============================================================ */
 
+/* ---- the hub ------------------------------------------------------------
+   Settings opens on one card listing the categories. Each row is a whole
+   button: a tile, the name at the title rung with its one-line summary under
+   it, and a chevron that says it leads somewhere. Rows rule off from each
+   other with the ghost hairline and fill with Inkwell under the pointer, the
+   ghost button's hover. The card clips, so the focus ring is drawn inside the
+   row rather than outside it, where the clip would cut it off. */
+.settings-cat {
+  width: 100%; display: grid; grid-template-columns: auto 1fr auto;
+  gap: 14px; align-items: center; text-align: left;
+  padding: 14px var(--space-7); border: 0; background: transparent;
+  color: var(--ink); cursor: pointer; font: inherit;
+  transition: background-color .14s;
+}
+.settings-cat + .settings-cat { border-top: 1px solid var(--rule-faint); }
+.settings-cat:hover { background: var(--well); }
+.settings-cat:focus-visible { outline-offset: -3px; }
+.settings-cat-text { min-width: 0; display: flex; flex-direction: column; }
+.settings-cat-name { font-weight: 600; font-size: var(--text-15); }
+.settings-cat-sub { font-size: var(--text-13); color: var(--muted); margin-top: 2px; line-height: 1.45; }
+.settings-cat-chev { color: var(--faint); }
+.settings-cat:hover .settings-cat-chev { color: var(--ink-2); }
+
+/* ---- a category's page ---------------------------------------------------
+   The way back is an arrow beside the page title rather than above it, so
+   the title sits at the same height as the hub's "Settings". The 6px drop
+   centres the arrow on the title's letters (its 43px line box keeps room for
+   descenders below them), and the 12px gap keeps it clear of the first
+   letter. */
+.settings-page-head { display: flex; align-items: flex-start; gap: var(--space-5); }
+.settings-page-head > .topbar { flex: 1; min-width: 0; }
+.icon-btn.settings-back { width: 34px; height: 34px; margin: 6px 0 0 -6px; color: var(--ink-2); }
+
 /* ---- the page's repeating row ------------------------------------------
    Setting() draws every labelled row on the screen: a title-and-prose column
    and a controls column that shrinks to its contents. */
@@ -83,10 +116,7 @@
   box-shadow: none;
   transition: box-shadow .15s, border-color .15s;
 }
-.theme-card.is-on {
-  border: 2px solid var(--accent);
-  box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 25%, transparent);
-}
+.theme-card.is-on { border: 2px solid var(--accent); box-shadow: var(--shadow-sm); }
 /* The active card's name is the bright one; the others dim with their whole
    card, so the eye lands where the ring is. */
 .theme-card-name { font-size: var(--text-13); font-weight: 500; color: rgba(255,255,255,0.55); }
@@ -139,7 +169,8 @@
 /* Spelled with the element, because select.btn in controls.css is (0,1,1) and
    reserves 26px on the right for the chevron it draws. These two selects sit
    in fixed 150px/130px tracks with a name beside them, so they take the
-   narrower gutter and let the chevron sit closer to the value. */
+   narrower gutter and let the chevron sit closer to the value. Hover keeps it:
+   select.btn's hover rule in controls.css does not restate the padding. */
 select.account-select { padding-right: var(--space-3); }
 
 /* ---- Data & backup: the chips in the tray -------------------------------
@@ -230,7 +261,38 @@ select.account-select { padding-right: var(--space-3); }
    heading. The rows are not .set-row (that would rule the first one off from
    its own eyebrow), so they reveal their actions on hover themselves. */
 .cat-group { border-top: 1px solid var(--rule-faint); padding: 14px var(--space-7) var(--space-3); }
-.cat-group-title { margin-bottom: var(--space-1); color: var(--faint); }
+/* A folded group is its heading alone, so it sheds the bottom padding the
+   rows would have sat on. */
+.cat-group.is-folded { padding-bottom: 14px; }
+/* The heading is a disclosure: the eyebrow set on a bare button, the caret
+   before it turning down as the group opens (the 180ms rotation DESIGN.md
+   gives turns), and the count after it only while folded, when the rows that
+   would say it are put away. Ink lifts a rung on hover, nothing else moves. */
+.cat-group-head { margin: 0 0 var(--space-1); font: inherit; }
+.cat-group.is-folded .cat-group-head { margin-bottom: 0; }
+.cat-group-title {
+  display: flex; align-items: center; gap: var(--space-2);
+  width: calc(100% + 12px); margin: 0 -6px; padding: 4px 6px;
+  border: 0; border-radius: var(--radius-3xs);
+  background: transparent; color: var(--faint); text-align: left;
+  cursor: pointer; transition: color .12s;
+}
+.cat-group-title > .truncate { min-width: 0; }
+/* The ring hugs the row's rounded edge, as the settings hub's rows do. */
+.cat-group-title:focus-visible { outline-offset: 0; }
+.cat-group-title:hover { color: var(--ink-2); }
+.cat-group-caret { flex: none; transition: transform .18s; }
+.cat-group-title.is-open .cat-group-caret { transform: rotate(90deg); }
+.cat-group-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.cat-group-count::before { content: "· "; color: var(--faint); }
+/* Collapse all / Expand all: one quiet button at the head of the list, on
+   the right where the rows keep their actions. It belongs to the note above
+   it, so it takes no rule of its own: the first group's rule is the only line
+   between the note and the list. */
+.cat-tools {
+  display: flex; justify-content: flex-end;
+  margin-top: calc(-1 * var(--space-3)); padding: 0 var(--space-6) var(--space-2);
+}
 .cat-row {
   display: grid; grid-template-columns: 1fr auto; gap: var(--space-5);
   align-items: center; padding: var(--space-3) 0; min-height: 48px;
@@ -278,4 +340,35 @@ select.merge-select { width: 100%; }
 .settings-foot {
   display: flex; align-items: center; gap: var(--space-3); justify-content: center;
   margin: 26px 0 var(--space-4); color: var(--faint); font-size: var(--text-12);
+}
+
+/* ---- bank connection (renderer/BankConnection.jsx) ---------------------- */
+.bank-form { display: flex; align-items: center; gap: var(--space-3); width: 420px; max-width: 100%; }
+.bank-form .tinput { border: 1px solid var(--rule); border-radius: var(--radius-2xs); padding: var(--space-3) var(--space-4); flex: 1; min-width: 0; }
+.bank-form .btn { flex: none; }
+.bank-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+/* The account list runs much taller than its title and prose, so those sit at
+   the row's top, beside the first account, instead of halfway down. */
+.set-row.set-item.bank-which { align-items: start; }
+.bank-links { display: flex; flex-direction: column; min-width: 340px; }
+/* One bank account per line, a Ghost Rule between lines: rows that already
+   name themselves. */
+.bank-link { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); padding: var(--space-3) 0; }
+.bank-link + .bank-link { border-top: 1px solid var(--rule-faint); }
+.bank-links > .bank-actions { margin-top: var(--space-4); }
+/* While a write is out every control in the list is disabled, and looks it,
+   as the upload sheet's footers do. The busy Refresh button is the exception:
+   it holds full ink so its spinner reads. */
+.bank-links .btn:disabled:not([aria-busy="true"]), .tinput.bank-link-name:disabled { opacity: .4; pointer-events: none; }
+/* "Fetches into": sized to its value, so it keeps select.btn's full 26px
+   chevron gutter at rest and on hover alike (the narrow one ran "Don't fetch"
+   into the chevron), with one minimum width so the column lines up. */
+.bank-link-select { flex: none; min-width: 120px; }
+/* The bank account's name, editable in place: the 13px of a list row, not the
+   field's 14px, so it sits level with the btn-sm select beside it. Pulled
+   left by the field's own 8px so the resting text lines up with the prose
+   above. */
+.tinput.bank-link-name {
+  flex: 1; min-width: 0; font-size: var(--text-13);
+  margin-left: calc(-1 * var(--space-3)); text-overflow: ellipsis;
 }

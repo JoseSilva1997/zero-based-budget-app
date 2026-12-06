@@ -2,15 +2,16 @@
 
 A local-first, zero-based budgeting app for households. Plan every unit of income into groups and items each month, log what you actually spend, and see where the money went, all on your own machine with no accounts, no cloud, and no subscriptions.
 
-House Budget is a desktop app built with Electron, React, and SQLite. Your data lives in a single SQLite file on your computer and never leaves it.
+House Budget is a desktop app built with Electron, React, and SQLite. Your data lives in a single SQLite file on your computer. The only things the app sends over the network are update checks to GitHub and, if you set it up, requests to BankSync to read your bank transactions.
 
 ## Why House Budget
 
 - **Zero-based budgeting** — every month you give every unit of income a job until income minus allocations reaches zero.
 - **Built for households** — track income per member, and plan funding across multiple bank accounts (main, joint, wallet, savings).
-- **Local-first and private** — no sign-up, no telemetry, no network calls. The whole budget is one SQLite file you own.
+- **Local-first and private** — no sign-up, no telemetry. The whole budget is one SQLite file you own.
 - **Plan vs. actual** — record individual spending entries against each item and watch the difference update live.
 - **History and dashboard** — review past months and visualise trends with built-in charts.
+- **Bank connection (optional)** — fetch transactions from your bank through a [BankSync](https://banksync.io/) API key, into the same review as an uploaded statement.
 - **Safe by default** — automatic backups on close (when enabled) plus on-demand snapshots.
 
 ## Requirements

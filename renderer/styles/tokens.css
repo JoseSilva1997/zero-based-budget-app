@@ -27,7 +27,7 @@
 
    THEME CONTRACT
    --------------
-   A theme block must set all of the following. [data-theme="obsidian"] is the
+   A theme block must set all of the following. [data-theme="slate"] is the
    reference implementation and is written to be copied as the template.
 
      surfaces   --board       the canvas
@@ -40,6 +40,8 @@
      rules      --rule  --rule-strong  --rule-faint
      accent     --accent      --accent-soft   --accent-ink
                 --on-accent   ink that sits on top of an --accent fill
+     focus      --focus       the focus ring's colour (defaults to --accent)
+     washes     --wash-head   the group header band, a surface of its own
 
    And may override, from layers 2-3: --accent-btn, --canvas-wash, --bar-plan,
    the accent washes, the semantic colours, and the shadow ramp.
@@ -70,8 +72,8 @@
    every build (renderer/dist here, installed app there).
 
    Plus Jakarta Sans ships as two subsets per weight: latin covers the app's
-   own copy plus £ € ¥, and latin-ext exists for ₹ (U+20B9) in the currency
-   picker and for accented names beyond latin-1. The unicode-range values are
+   own copy plus the currency picker's £ and €, and latin-ext exists for
+   accented names beyond latin-1. The unicode-range values are
    the subsets' own, from @fontsource/plus-jakarta-sans/unicode.json. */
 @font-face { font-family: "Plus Jakarta Sans"; font-weight: 400; font-style: normal; font-display: block; src: url("../fonts/PlusJakartaSans-Regular.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: "Plus Jakarta Sans"; font-weight: 500; font-style: normal; font-display: block; src: url("../fonts/PlusJakartaSans-Medium.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
@@ -126,7 +128,7 @@
   --text-13:   13px;    --text-14:   14px;    --text-15:   15px;
   --text-16:   16px;    --text-17:   17px;    --text-18:   18px;
   --text-19:   19px;    --text-20:   20px;    --text-21:   21px;
-  --text-22:   22px;    --text-28:   28px;    --text-30:   30px;
+  --text-22:   22px;    --text-26:   26px;    --text-28:   28px;    --text-30:   30px;
   --text-34:   34px;    --text-46:   46px;
 
   /* ---- the radius scale ----
@@ -177,11 +179,11 @@
      length. At the app's default 1280px window it never engages. */
   --maxw: 1440px;
 
-  /* The budget grid, in one place, because five call sites draw it: the column
-     header and the four row shapes (item, group, entry, add-entry). Callers
-     pair it with gap: 10 and padding: 7px 8px. The Difference column is the
-     fifth track; below 1200px it is dropped here and hidden with .col-diff. */
-  --budget-cols: 1fr 150px 158px 150px 78px;
+  /* The budget grid, in one place: a group header and an item row draw it.
+     The name, the figures (actual over allocated, as wide as they are), and
+     the row actions. The figures take only their own width, so the name has
+     the rest of the row up to them. */
+  --budget-cols: minmax(0, 1fr) auto 32px;
 }
 
 /* ============================================================
@@ -208,9 +210,13 @@
      for both is deliberate: a second red would look identical and just be
      confusing. What --breach may never mean is under-spending or any other
      settled state painted red or green. */
-  --breach: oklch(0.63 0.20 27);
-  --breach-soft: oklch(0.31 0.10 27);
-  --breach-ink: oklch(0.80 0.15 27);
+  /* A rose red rather than an orange one: cooler, so it sits in the slate
+     room instead of glowing against it. */
+  --breach: oklch(0.645 0.215 16.5);
+  --breach-soft: oklch(0.31 0.09 15);
+  --breach-ink: oklch(0.80 0.12 15);
+  /* The red of a bar's over-limit stretch, flat. */
+  --breach-fill: color-mix(in srgb, var(--breach) 75%, transparent);
   --info: oklch(0.72 0.13 240);
   --info-soft: oklch(0.31 0.08 240);
 
@@ -222,17 +228,17 @@
      is never a budget state and never appears outside those chips; see "The
      One Failure Rule" in DESIGN.md for the scope. The chip is an outlined
      caption whose text is this colour, so it is solved as text on --raised:
-     guarded at 4.5:1 in tests/tokens-electron.cjs (9.63:1 in obsidian). */
+     guarded at 4.5:1 in tests/tokens-electron.cjs (9.57:1 in slate). */
   --caution: oklch(0.80 0.14 75);
 
-  /* Ledger Green: money arriving, and a second named exception, owner-
-     approved, scoped like Lantern Amber to the upload review's label chips
-     alone: "Money in", "Refund" and "Money back" on a row of money in. It
-     tells money in apart from spending at a glance across a long statement.
-     It is never a budget state (under-spending is never green) and appears
-     nowhere else. An outlined caption like the amber chip, so it is solved
-     as text on --raised: guarded at 4.5:1 in tests/tokens-electron.cjs. */
-  --money-in: oklch(0.78 0.14 155);
+  /* Ledger Green: money arriving, and the app's one green. Owner-approved
+     for three things, none of them a budget state: the upload review's
+     money-in label chips and amounts, the Total Income figure on Month
+     Budget, and a group the household marked as savings (its edge and its
+     lit savings button). Under-spending, on-plan and fully assigned are never
+     green. Solved as text on --raised: guarded at 4.5:1 in
+     tests/tokens-electron.cjs (9.51:1 in slate). */
+  --money-in: oklch(0.773 0.153 163);
 
   /* Elevation. Pure-black shadows, which is what a dark canvas wants and what
      a light theme would have to restate. */
@@ -251,7 +257,7 @@
    ============================================================ */
 :root {
   /* The canvas fill. A theme with a flat board leaves this alone; one that
-     wants a wash behind the content states a gradient instead (obsidian does).
+     wants a wash behind the content states a gradient instead (slate does).
      Consumed by .main, so it is a background shorthand value, not a colour. */
   --canvas-wash: var(--board);
 
@@ -266,17 +272,21 @@
   /* The accent is free to be any hue a theme likes, but text sitting ON it is
      not. --accent-btn is the accent darkened to the point where --on-accent
      clears WCAG AA at 4.5:1. A theme whose accent is already light enough to
-     carry dark ink inherits the accent unchanged; one that is not (obsidian's
+     carry dark ink inherits the accent unchanged; one that is not (slate's
      violet) overrides this with the darkened value and records the ratio. */
   --accent-btn: var(--accent);
 
-  /* Focus ring. The solid 2px core is what carries the indicator: raw --accent
-     must clear 3:1 against the lightest surface it can land on, which is
-     --raised (4.62:1 in obsidian). The soft outer band is decoration on top of
-     that, not the indicator itself, so it must never become the whole ring. */
-  --ring: 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 26%, transparent);
-  --glow-sm: 0 4px 18px -6px color-mix(in srgb, var(--accent) 55%, transparent);
-  --glow-md: 0 8px 28px -8px color-mix(in srgb, var(--accent) 60%, transparent);
+  /* Focus. --focus is the colour of every focus indicator in the app: the
+     2px outline in base.css, and on an inline field its 1px border plus this
+     1px ring, which make the same 2px line. No halo: the ring has to be
+     unmistakable, not loud. It must clear 3:1 on the lightest surface it can
+     land on, which is --well; see tests/tokens-electron.cjs. */
+  --focus: var(--accent);
+  --ring: 0 0 0 1px var(--focus);
+
+  /* The edge of a control under the pointer: --rule-strong lifted toward the
+     ink, so hover brightens the outline instead of tinting it violet. */
+  --edge-hover: color-mix(in srgb, var(--ink) 22%, var(--rule-strong));
 
   /* The "planned" weight, on the dashboard's allocated-vs-actual bars AND on
      the month bar. One token for both, because it means the same thing in
@@ -301,10 +311,15 @@
      what makes them read as one object rather than two neighbours; everything
      else is neutral. --wash-breach replaces the accent on a group header that
      is over, so the loudest surface on the page is always the one that needs
-     attention. */
-  --wash-head: color-mix(in srgb, var(--accent) 13%, var(--board));
-  --wash-open: color-mix(in srgb, var(--accent) 6%, var(--raised));
-  --wash-tray: color-mix(in srgb, var(--accent) 5%, var(--board));
+     attention.
+
+     The washes are neutral, lifted with the ink rather than tinted with the
+     accent: the violet stays on the thing being worked on, not on furniture.
+     --wash-head is a surface every theme states; the rest derive from it. */
+  --wash-head: var(--well);
+  --wash-head-hover: color-mix(in srgb, var(--ink) 4%, var(--wash-head));
+  --wash-open: color-mix(in srgb, var(--ink) 2%, var(--raised));
+  --wash-tray: var(--board);
   /* Deliberately WEAKER than --wash-head, not stronger, even though it is the
      more urgent of the two. Red carries far more perceived weight than violet
      at the same mix, and at parity the breach header stops reading as a
@@ -312,7 +327,8 @@
      with a budget inside it. The row already says "$35 OVER" in a filled
      pill and prints the figure in --breach-ink; the wash only has to tell the
      eye which card to land on while scrolling past a dozen of them. */
-  --wash-breach: color-mix(in srgb, var(--breach) 8%, var(--board));
+  --wash-breach: color-mix(in srgb, var(--breach) 9%, var(--wash-head));
+  --wash-breach-hover: color-mix(in srgb, var(--breach) 13%, var(--wash-head-hover));
 }
 
 /* ============================================================
@@ -325,8 +341,8 @@
    --raised, which is the tightest of the three surfaces and the one most of
    this text actually sits on. The ramp is preserved by construction,
    faint < muted < ink-2 < ink, with a real step between each rung rather than
-   three near-identical greys. Measured on --raised in obsidian:
-       faint 4.64 · muted 6.28 · ink-2 9.85 · ink 16.74
+   three near-identical greys. Measured on --raised in slate:
+       faint 5.43 · muted 7.08 · ink-2 10.47 · ink 16.30
 
    Rules are graded by what they carry. --rule-strong is the boundary or the
    state of something interactive (buttons, the month steppers, the active nav
@@ -334,65 +350,75 @@
    it is solved to 3:1 against --raised per WCAG 1.4.11. --rule is structure
    (card outlines, dividers, the progress track) and --rule-faint is a row rule
    between rows that are already self-identifying; both are decorative and carry
-   no WCAG floor, but they sit at 2.30:1 and 1.90:1 rather than lower, below
+   no WCAG floor, but they sit at 1.86:1 and 1.52:1 rather than lower, below
    which a hairline is invisible rather than subtle.
 
    The sidebar ramp (--panel and the two nav fills) is deliberately separate
    from board/raised/well, because the sidebar is not a card on the canvas: it
    is the surface the canvas sits beside, and the two ramps are free to move in
-   opposite directions. Obsidian's --panel is LIGHTER than --raised, since a
-   true-black canvas has nowhere to go but up. Only the relationship inside the
-   ramp is fixed: --nav-active clears --panel by the step the design was drawn
-   at, 1.39:1 in obsidian.
+   opposite directions. Slate's --panel sits just under --raised, on the
+   board's hue. Only the relationship inside the ramp is fixed: --nav-active
+   clears --panel by the step the design was drawn at, 1.31:1 in slate.
 
    Adding a theme is this block copied, revalued, and run through
    tests/tokens-electron.cjs, which enforces every floor named above. Run it
    with --report to read the measured ratios back out.
    ============================================================ */
 
-/* ---- obsidian (true-black OLED, violet accent) --------------------------- */
-[data-theme="obsidian"] {
-  /* --- surfaces --- */
-  --board: #000000;
-  --raised: #141418;  --well: #060607;
-  /* A faint violet-tinted radial wash behind the canvas, lighter at the top
-     than --board's flat black. A theme whose --board already carries a tint
-     would leave --canvas-wash alone rather than layer a gradient that fights
-     it. */
-  --canvas-wash: radial-gradient(ellipse at top, #181924 0%, #0a0b0e 50%, #050508 100%);
+/* ---- slate (muted blue-grey, violet accent) ------------------------------
+   Every neutral in this block sits on one hue, 272, a cool slate, at a chroma
+   low enough to read as grey with a temperature rather than as a colour. The
+   violet is kept for the accent alone, so it no longer has violet-tinted
+   neutrals around it to compete with: one lamp in a grey room, not purple on
+   purple. */
+[data-theme="slate"] {
+  /* --- surfaces ---
+     The ramp climbs: board, then raised for cards, sheets and popovers, then
+     well for insets. An inset here is a field or a track, and on a slate
+     canvas it reads as a lighter recess you type into rather than a hole cut
+     to black. The group header band sits between raised and well. */
+  --board: oklch(0.165 0.013 272);
+  --raised: oklch(0.195 0.016 272);
+  --well: oklch(0.235 0.020 272);
+  --wash-head: oklch(0.222 0.020 272);
+  /* A faint lift at the top of the canvas, in the board's own hue. */
+  --canvas-wash: radial-gradient(ellipse at top, oklch(0.205 0.018 272) 0%, oklch(0.165 0.013 272) 55%, oklch(0.15 0.012 272) 100%);
 
   /* --- sidebar ---
-     The literal values it was drawn at: neutral, rather than carrying
-     obsidian's faint violet cast, because the drawing is neutral. */
-  --panel: #1c1b1c;   --nav-hover: #2a2a2a;  --nav-active: #353435;
-  /* The active item's icon, and the one judgement rather than measurement in
-     this block. Obsidian was drawn with the accent living in the brand tile
-     alone, so the active icon is plain --ink. A theme that wants the accent in
-     the nav sets var(--accent-ink) here instead. */
+     On the same hue as the board, a step off it. --nav-active clears --panel
+     by 1.31:1, the step the design was drawn at. */
+  --panel: oklch(0.19 0.014 272);
+  --nav-hover: oklch(0.24 0.017 272);  --nav-active: oklch(0.29 0.019 272);
   --nav-active-ink: var(--ink);
 
   /* --- ink ---
-     --on-ink is the foreground for anything FILLED with --ink (toast, tooltip,
-     arithmetic preview). Split from --raised so that surface can move without
-     silently turning these chips dark-on-dark. */
-  --ink: #f4f4f7;      --ink-2: #bdbdc6;
-  --muted: oklch(0.678 0.016 285.9);   /* 6.28:1 on --raised */
-  --faint: oklch(0.599 0.015 285.8);   /* 4.64:1 on --raised */
-  --on-ink: #141418;
+     Solved against --raised, and every rung also clears 4.5:1 on --well,
+     the lightest surface text lands on (faint 4.94:1 there). */
+  --ink: oklch(0.96 0.006 272);
+  --ink-2: oklch(0.82 0.016 272);      /* 10.47:1 on --raised */
+  --muted: oklch(0.71 0.018 272);      /*  7.08:1 on --raised */
+  --faint: oklch(0.64 0.018 272);      /*  5.43:1 on --raised */
+  --on-ink: oklch(0.195 0.016 272);
 
-  /* --- rules --- */
-  --rule: oklch(0.434 0.016 285.3);          /* 2.30:1 on --raised */
-  --rule-strong: oklch(0.500 0.019 285.3);   /* 3.05:1 on --raised */
-  --rule-faint: oklch(0.389 0.010 285.6);    /* 1.90:1 on --raised */
+  /* --- rules ---
+     Quiet on purpose: --rule and --rule-faint are the
+     card outlines and row rules, and at slate's lighter surfaces they read at
+     1.86:1 and 1.52:1. --rule-strong is still the edge of a control and still
+     solved to 3:1 (WCAG 1.4.11). */
+  --rule: oklch(0.385 0.020 272);          /* 1.86:1 on --raised */
+  --rule-strong: oklch(0.50 0.022 272);    /* 3.05:1 on --raised */
+  --rule-faint: oklch(0.335 0.018 272);    /* 1.52:1 on --raised */
 
   /* --- accent ---
-     A violet at hue 293, tuned toward the #7C3AED of the design mockups. The
-     mockup value itself (oklch 0.54) is too dark to clear the progress bar's
-     outer floor against --well; L 0.62 is the derived compromise. */
-  --accent: oklch(0.62 0.21 293);
-  --accent-soft: oklch(0.31 0.11 293); --accent-ink: oklch(0.82 0.15 293);
+     The violet, at chroma 0.18 rather than the 0.21 it was first drawn at,
+     so it reads as a lamp rather than a neon. */
+  --accent: oklch(0.64 0.18 290);          /* 5.08:1 on --raised */
+  --accent-soft: oklch(0.31 0.08 290); --accent-ink: oklch(0.82 0.12 290);
   --on-accent: #ffffff;
-  /* L 0.62 cannot carry white ink at AA, so the button fill alone is darkened
-     until it can. Overrides the layer-3 default of plain --accent. */
-  --accent-btn: oklch(0.585 0.21 293);       /* white ink: 4.58:1 */
+  --accent-btn: oklch(0.565 0.18 290);     /* white ink: 4.9:1 */
+
+  /* --- focus ---
+     A lavender grey rather than the saturated accent: the ring has to be
+     unmistakable, not loud. 8.3:1 on --raised, 7.6:1 on --well. */
+  --focus: oklch(0.76 0.08 285);
 }

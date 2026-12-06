@@ -6,16 +6,27 @@
    way settings-categories-electron.cjs mounts its section. What it holds the
    sheet to:
 
-     - the upload step draws one drop zone per account, lists each zone's
-       files, sets an account's bank up inline when a statement needs one and
-       retries the file, and only lets you on to Review once a file is in;
+     - the upload step draws one drop zone for every statement, holds the
+       files dropped or chosen there (unsent) beside the ones already in the
+       upload, and at Review asks in one dialog which account each held file
+       is for, started on the backend's guess; it sends them in order, says
+       each refusal on its file's line, sets an account's bank up on that
+       line when a statement needs one and retries the file, and goes on to
+       Review once every file is in (straight there when none is held);
      - the review is one list with a separator per account, label chips
        coloured by severity, blocked rows sunk and inert, filter chips across
-       every account, and the rows outside the month folded away;
+       every account, the rows outside the month folded away, and every
+       transfer in one closed section at the foot, under its account;
      - every decision (name, category, transfer, tick, "Same as existing")
        goes through importUpdateRow and the review is read again;
      - the over-plan line is computed locally, Confirm imports and refreshes
-       the month, and Undo puts an import back to pending.
+       the month, and Undo puts an import back to pending;
+     - the box puts the statements first and Fetch from bank under them, and
+       the fetch section stays, greyed with a line saying what to do in
+       Settings, when there is no bank or nothing is linked; its dates read
+       "28 Nov", end on today or the month's own end if that is past, and
+       never reach past today.
+       The page links the app's real stylesheet for those layout checks.
 
    Also unit-tests the pure helpers in renderer/lib/imports.js.
 
@@ -42,7 +53,7 @@ import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { StoreProvider, useStore } from './renderer/store.jsx';
 import { UploadSheet } from './renderer/Upload.jsx';
-import { confirmReceipt, importOutcome, onlyOutOfMonth, willReturn } from './renderer/lib/imports.js';
+import { confirmReceipt, fetchWindow, importOutcome, onlyOutOfMonth, splitTransfers, willReturn } from './renderer/lib/imports.js';
 
 const results = [];
 const check = (name, cond, msg) => results.push({ name, ok: !!cond, msg: cond ? '' : (msg || '') });
@@ -73,7 +84,9 @@ const server = {
     { id: 13, name: 'Fuel', groupId: 2, groupName: 'Car', inMonth: true },
     { id: 14, name: 'Gifts', groupId: 3, groupName: 'Other', inMonth: false },
   ],
-  calls: { added: [], removed: [], updates: [], bankCreate: [], setBank: [], confirm: [], discard: [], undo: [], getMonth: 0 },
+  calls: { guesses: [], added: [], removed: [], updates: [], bankCreate: [], setBank: [], confirm: [], discard: [], undo: [], getMonth: 0, fetched: [] },
+  // The bank connection's status; null is no key, so no Fetch from bank.
+  bankStatus: null,
 };
 
 /* A row as the review reads it, with the account it belongs to beside it. */
@@ -124,6 +137,9 @@ const reviewRows = () => [
   row(15, 2, { name: 'Shell refund', categoryId: 13, amountCents: 1000, direction: 'credit', writesAs: 'refund', included: true, labels: [L.refund],
     refund: { purchase: shellBuy, suggested: true }, refundCandidates: [shellBuy, jacketBuy] }),
   row(16, 2, { name: 'Cashback', categoryId: null, amountCents: 300, direction: 'credit', labels: [L.credit] }),
+  // A transfer on Main as well as Joint's, and Travel's only row is one.
+  row(17, 1, { name: 'To joint', kind: 'transfer', categoryId: null, amountCents: 20000, labels: [L.transfer] }),
+  row(18, 3, { name: 'Travel top-up', kind: 'transfer', categoryId: null, amountCents: 5000, labels: [L.transfer] }),
 ];
 
 const review = () => ({
@@ -141,7 +157,7 @@ const review = () => ({
 
 window.api = {
   bootstrap: async () => ({
-    settings: { currency: '£', theme: 'obsidian', members: [], accounts: server.accounts },
+    settings: { currency: '£', theme: 'slate', members: [], accounts: server.accounts },
     monthList: [{ id: 1, month: '2026-10' }],
     activeMonth: '2026-10',
   }),
@@ -173,10 +189,17 @@ window.api = {
   },
   importHistory: async () => server.history.map((h) => ({ ...h })),
   banks: async () => server.banks.map((b) => ({ ...b })),
+  // The guess: "acct:N" at the start of a file's text names account N.
+  importGuessAccount: async (text) => {
+    server.calls.guesses.push(text);
+    const m = /^acct:(\\d+)/.exec(text);
+    return { accountId: m ? Number(m[1]) : null };
+  },
   // The preload resolves needs_bank rather than throwing; other refusals throw.
   importAddFile: async ({ accountId, filename, text }) => {
     server.calls.added.push({ accountId, filename, text });
     const acc = server.accounts.find((a) => a.id === accountId);
+    if (/other-account/.test(text)) throw new Error('This is the statement for ••1234, not ' + acc.name + '.');
     if (acc.bank_id == null) {
       const revolut = /revolut/.test(filename);
       return { status: 'needs_bank', message: 'Choose the bank for this account first.', preset: revolut ? 'revolut' : 'natwest', products: revolut ? ['Current', 'Savings'] : null };
@@ -192,6 +215,16 @@ window.api = {
     const bank = { id: server.banks.length + 1, name, preset };
     server.banks.push(bank);
     return { ...bank };
+  },
+  bankSyncStatus: async () => {
+    if (server.bankStatusGate) await server.bankStatusGate;
+    if (server.bankStatusError) throw new Error(server.bankStatusError);
+    return server.bankStatus || { encryptionAvailable: true, hasKey: false, accounts: [] };
+  },
+  bankSyncFetch: async (monthId, accountId, from, to, keys) => {
+    if (server.fetchRefusal) throw new Error(server.fetchRefusal);
+    server.calls.fetched.push([monthId, accountId, from, to, keys]);
+    return { id: 300 + server.calls.fetched.length, batchId: 7, filename: 'Bank, 2026-10', rowCount: 2 };
   },
   accountSetBank: async (accountId, bankId, product) => {
     server.calls.setBank.push([accountId, bankId, product]);
@@ -237,19 +270,21 @@ function ToastProbe() {
   const { toastMsg } = useStore();
   return createElement('output', { 'data-toast': toastMsg ? toastMsg.tone : '' }, toastMsg ? toastMsg.message : '');
 }
-const mount = async () => {
+// 'props' may give the sheet a month, its period and the day it takes as today.
+const mount = async (props = {}) => {
   if (root) root.unmount();
   closed = 0;
   root = createRoot(host);
   root.render(createElement(StoreProvider, null,
-    createElement(UploadSheet, { month: '2026-10', currency: '£', onClose: () => { closed += 1; } }),
+    createElement(UploadSheet, { month: '2026-10', currency: '£', onClose: () => { closed += 1; }, ...props }),
     createElement(ToastProbe)));
   await settle();
 };
 const toastText = () => (document.querySelector('[data-toast]') || {}).textContent || '';
 const text = () => document.body.textContent;
-const zones = () => [...document.querySelectorAll('[data-account-zone]')];
-const zone = (id) => document.querySelector('[data-account-zone="' + id + '"]');
+const box = () => document.querySelector('[data-upload-box]');
+const heldNames = () => (box() ? [...box().querySelectorAll('[data-held-file]')].map((l) => l.querySelector('.upload-file-name').textContent) : []);
+const dialog = () => document.querySelector('.modal[role="dialog"]');
 const byLabel = (label) => document.querySelector('[aria-label="' + label + '"]');
 const buttonNamed = (label) =>
   [...document.querySelectorAll('button')].find((b) => b.textContent.trim().toLowerCase().startsWith(label.toLowerCase()));
@@ -258,19 +293,34 @@ const press = async (el, name) => {
   if (el) el.click();
   await settle();
 };
-// Hands files to a zone's picker, the way choosing them in the dialog does.
 const setValue = async (el, value) => {
   const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
   el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
   await settle();
 };
-const choose = async (accountId, names) => {
-  const input = zone(accountId).querySelector('input[type="file"]');
+// A file as the tests hand it over: a name, or [name, text]. The fake
+// guess reads "acct:N" at the start of the text.
+const fileOf = (f) => {
+  const [n, body] = Array.isArray(f) ? f : [f, 'Date,Description,Value\\n'];
+  return new File([body], n, { type: 'text/csv' });
+};
+// Hands files to the box's picker, the way choosing them in the dialog does.
+const choose = async (files) => {
+  const input = box() && box().querySelector('input[type="file"]');
+  if (!input) return;
   const dt = new DataTransfer();
-  for (const n of names) dt.items.add(new File(['Date,Description,Value\\n'], n, { type: 'text/csv' }));
+  for (const f of files) dt.items.add(fileOf(f));
   input.files = dt.files;
   input.dispatchEvent(new Event('change', { bubbles: true }));
+  await settle();
+};
+// Drops files on the box.
+const drop = async (files) => {
+  const dt = new DataTransfer();
+  for (const f of files) dt.items.add(fileOf(f));
+  const target = box() && box().querySelector('.upload-drop');
+  if (target) target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
   await settle();
 };
 
@@ -359,93 +409,213 @@ function unitTests() {
     onlyOutOfMonth({ labels: [lbl('uncategorised', 'warn'), lbl('out_of_month', 'warn')] }));
   check('unit: one with another warning does not',
     !onlyOutOfMonth({ labels: [lbl('possible_duplicate', 'warn'), lbl('out_of_month', 'warn')] }));
+  // Transfers leave their accounts for one section of their own.
+  const A = { account: { id: 1 } }, B = { account: { id: 2 } }, C = { account: { id: 3 } };
+  const t = (id) => ({ id, kind: 'transfer' }), sp = (id) => ({ id, kind: 'spend' });
+  const split = splitTransfers([{ entry: A, rows: [sp(1), t(2), sp(3)] }, { entry: B, rows: [t(4), t(5)] }, { entry: C, rows: [sp(6)] }]);
+  const ids = (list) => list.map((s) => s.entry.account.id + ':' + s.rows.map((r) => r.id).join('.')).join(' ');
+  check('unit: splitTransfers keeps each account its own rows, in order', ids(split.sections) === '1:1.3 3:6', ids(split.sections));
+  check('unit: and gathers the transfers by account, in account order', ids(split.transfers) === '1:2 2:4.5', ids(split.transfers));
+  check('unit: an account of only transfers has no section of its own', !split.sections.some((s) => s.entry === B));
+  const empty = splitTransfers([{ entry: A, rows: [] }]);
+  check('unit: nothing in, nothing out', empty.sections.length === 0 && empty.transfers.length === 0, JSON.stringify(empty));
+  // The dates Fetch from bank offers: from the 1st of the month before ('min')
+  // to the month's last day or today, whichever comes first ('max'). It starts
+  // on the 1st and ends on the last Friday, or on 'max' if that is sooner.
+  const w = (m, y, mo, d) => JSON.stringify(fetchWindow(m, new Date(y, mo - 1, d, 15, 0)));
+  check('unit: a past month starts on its 1st and ends on its last Friday',
+    w('2026-10', 2026, 12, 1) === '{"min":"2026-09-01","from":"2026-10-01","to":"2026-10-30","max":"2026-10-31"}', w('2026-10', 2026, 12, 1));
+  check('unit: this month ends today', w('2026-12', 2026, 12, 14) === '{"min":"2026-11-01","from":"2026-12-01","to":"2026-12-14","max":"2026-12-14"}', w('2026-12', 2026, 12, 14));
+  check('unit: a month not started yet starts today, not after its end',
+    w('2026-12', 2026, 11, 27) === '{"min":"2026-11-01","from":"2026-11-27","to":"2026-11-27","max":"2026-11-27"}', w('2026-12', 2026, 11, 27));
+  check('unit: January can reach back to December', w('2027-01', 2027, 3, 2) === '{"min":"2026-12-01","from":"2027-01-01","to":"2027-01-29","max":"2027-01-31"}', w('2027-01', 2027, 3, 2));
+  // With the month's period: the end is its 'to', or today if that is sooner.
+  const pw = (y, mo, d) => JSON.stringify(fetchWindow('2026-12', new Date(y, mo - 1, d, 15, 0), { from: '2026-11-28', to: '2026-12-25' }));
+  check("unit: the period's end still ahead, the end is today", pw(2026, 12, 3) === '{"min":"2026-11-01","from":"2026-11-28","to":"2026-12-03","max":"2026-12-03"}', pw(2026, 12, 3));
+  check("unit: the period's end past, the end is the period's", pw(2026, 12, 28) === '{"min":"2026-11-01","from":"2026-11-28","to":"2026-12-25","max":"2026-12-28"}', pw(2026, 12, 28));
 }
 
+// A step that throws ends the run as one failed check, so the checks before
+// it are still reported rather than lost behind the exception.
 window.__runTests = async () => {
+  try { await runSuite(); }
+  catch (err) { check('the suite runs to the end', false, err && err.stack ? err.stack : String(err)); }
+  return results;
+};
+
+async function runSuite() {
   unitTests();
 
-  /* ---- 1. one drop zone per account --------------------------------- */
+  /* ---- 1. one drop zone for every statement ------------------------- */
   await mount();
   check('the sheet is a dialog named for the upload', !!document.querySelector('[role="dialog"][aria-label="Upload transactions"]'), text());
-  check('one zone per account, in display order', zones().map((z) => z.getAttribute('data-account-zone')).join(',') === '1,2,3', zones().length + '');
-  check('a zone names its account and bank', zones()[0] && /Main/.test(zones()[0].textContent) && /Lloyds/.test(zones()[0].textContent), zones()[0] && zones()[0].textContent);
-  check('an account with no bank says so', zones()[1] && /No bank yet/.test(zones()[1].textContent), zones()[1] && zones()[1].textContent);
+  check('one drop zone, not one per account', document.querySelectorAll('[data-upload-box]').length === 1 && !document.querySelector('[data-account-zone]') && document.querySelectorAll('input[type="file"]').length === 1, document.querySelectorAll('[data-upload-box]').length + '');
+  check('it takes several files', box() && box().querySelector('input[type="file"][multiple]'), box() && box().innerHTML.slice(0, 300));
+  check('and invites them', box() && /Drop CSV statements here, or/.test(box().textContent) && /Choose files/.test(box().textContent), box() && box().textContent);
   check('Review waits for a file', buttonNamed('Review') && buttonNamed('Review').disabled, '');
-  check('each zone offers a file picker', zones().every((z) => z.querySelector('input[type="file"][multiple]')), '');
+  const target = () => box() && box().querySelector('.upload-drop');
+  if (target()) target().dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true }));
+  await settle();
+  check('a file held over the box lights it', target() && target().classList.contains('is-over'));
+  if (target()) target().dispatchEvent(new DragEvent('dragleave', { bubbles: true }));
+  await settle();
+  check('and it goes out when the file leaves', target() && !target().classList.contains('is-over'));
 
+  /* ---- held files: listed in the box, not sent yet ------------------ */
+  await choose([['main-oct.csv', 'acct:1'], 'joint-oct.csv']);
+  await drop([['travel-oct.csv', 'nothing to say']]);
+  check('chosen and dropped files are held in the box', heldNames().join() === 'main-oct.csv,joint-oct.csv,travel-oct.csv', heldNames().join());
+  check('nothing is sent while they are held', server.calls.added.length === 0 && server.calls.guesses.length === 0, JSON.stringify(server.calls));
+  check('Review is ready with a file held', buttonNamed('Review') && !buttonNamed('Review').disabled, '');
+  check('the foot says how many are waiting', /3 files to add/.test(text()), text().slice(0, 400));
+  await press(byLabel('Remove travel-oct.csv'), 'Remove travel-oct.csv');
+  check('removing a held file just lets it go', heldNames().join() === 'main-oct.csv,joint-oct.csv' && server.calls.removed.length === 0, heldNames().join());
 
-  /* ---- files in a zone ------------------------------------------------ */
-  await choose(1, ['lloyds-sep.csv']);
-  check('a chosen file is sent as text for its account', server.calls.added.length === 1 && server.calls.added[0].accountId === 1 && server.calls.added[0].filename === 'lloyds-sep.csv' && /Date,Description/.test(server.calls.added[0].text), JSON.stringify(server.calls.added));
-  check('the zone lists the file with its row count', /lloyds-sep\.csv/.test(zone(1).textContent) && /3 rows/.test(zone(1).textContent), zone(1).textContent);
-  await press(byLabel('Remove lloyds-sep.csv'), 'Remove lloyds-sep.csv');
-  check('removing a file goes through the bridge', server.calls.removed.length === 1, JSON.stringify(server.calls.removed));
-  check('and it leaves the zone', !/lloyds-sep\.csv/.test(zone(1).textContent), zone(1).textContent);
+  /* ---- 2. Review asks which account each is for, in one dialog ------ */
+  const line = (name) => dialog() && dialog().querySelector('[data-assign-file="' + name + '"]');
+  const accountSel = (name) => byLabel('Account for ' + name);
+  const addBtn = () => dialog() && [...dialog().querySelectorAll('button')].find((b) => /Add and review/.test(b.textContent));
+  const cancelBtn = () => dialog() && [...dialog().querySelectorAll('button')].find((b) => b.textContent.trim() === 'Cancel');
+  await press(buttonNamed('Review'), 'Review, with files held');
+  check('opens one dialog over the sheet', document.querySelectorAll('.modal[role="dialog"]').length === 1 && !document.querySelector('[data-review]'), text().slice(0, 300));
+  check('one line per held file', dialog() && [...dialog().querySelectorAll('[data-assign-file]')].map((l) => l.getAttribute('data-assign-file')).join() === 'main-oct.csv,joint-oct.csv', dialog() && dialog().textContent);
+  check('each file is read for a guess', server.calls.guesses.join('|') === 'acct:1|Date,Description,Value\\n', JSON.stringify(server.calls.guesses));
+  check('each line offers every account, in display order', accountSel('joint-oct.csv') && [...accountSel('joint-oct.csv').options].filter((o) => o.value).map((o) => o.textContent).join() === 'Main,Joint,Travel', accountSel('joint-oct.csv') && accountSel('joint-oct.csv').textContent);
+  check('a file that names its account starts on it', accountSel('main-oct.csv') && accountSel('main-oct.csv').value === '1', accountSel('main-oct.csv') && accountSel('main-oct.csv').value);
+  check('one with no clear answer starts empty', accountSel('joint-oct.csv') && accountSel('joint-oct.csv').value === '', accountSel('joint-oct.csv') && accountSel('joint-oct.csv').value);
+  check('and the dialog waits until every file has an account', addBtn() && addBtn().disabled);
+  // Escape belongs to the dialog while it is open, not the sheet behind it.
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await settle();
+  check('Escape closes the dialog and keeps the sheet', !dialog() && closed === 0 && !!box(), 'closed ' + closed);
+  check('keeping the held files, unsent', heldNames().join() === 'main-oct.csv,joint-oct.csv' && server.calls.added.length === 0, heldNames().join());
+  await press(buttonNamed('Review'), 'Review again');
+  await press(cancelBtn(), 'Cancel');
+  check('Cancel closes it the same way', !dialog() && heldNames().length === 2 && server.calls.added.length === 0);
 
-  /* ---- 2. an account with no bank is set up inline, then retried ------ */
-  await choose(2, ['joint-sep.csv']);
+  /* ---- a refusal is said on its file's line ------------------------- */
+  await press(byLabel('Remove main-oct.csv'), 'Remove main-oct.csv');
+  await press(byLabel('Remove joint-oct.csv'), 'Remove joint-oct.csv');
+  await choose([['someone-else.csv', 'acct:1 other-account']]);
+  await press(buttonNamed('Review'), 'Review, with the wrong statement');
+  await press(addBtn(), 'Add and review (the wrong statement)');
+  check('the refusal is on that file, in the backend words', line('someone-else.csv') && /This is the statement for ••1234, not Main\./.test(line('someone-else.csv').textContent), dialog() && dialog().textContent);
+  check('and the dialog stays open on it', !!dialog() && !document.querySelector('[data-review]'));
+  await press(cancelBtn(), 'Cancel the refused file');
+  check('cancelled, the refused file is still held', heldNames().join() === 'someone-else.csv', heldNames().join());
+  await press(byLabel('Remove someone-else.csv'), 'Remove someone-else.csv');
+  check('and can be let go', heldNames().length === 0 && buttonNamed('Review').disabled, heldNames().join());
+
+  /* ---- 3. needs_bank sets the bank up on the file's line, then retries */
+  server.calls.added = [];
+  await choose([['main-oct.csv', 'acct:1'], 'joint-sep.csv', 'revolut-jan.csv']);
+  await press(buttonNamed('Review'), 'Review, three files');
+  if (accountSel('joint-sep.csv')) await setValue(accountSel('joint-sep.csv'), '2');
+  check('one still without an account keeps the dialog waiting', addBtn() && addBtn().disabled);
+  if (accountSel('revolut-jan.csv')) await setValue(accountSel('revolut-jan.csv'), '3');
+  check('every file with an account, it can go', addBtn() && !addBtn().disabled);
+  await press(addBtn(), 'Add and review');
+  check('each file is sent for its account, in order', server.calls.added.map((a) => a.filename + ':' + a.accountId).join() === 'main-oct.csv:1,joint-sep.csv:2,revolut-jan.csv:3', JSON.stringify(server.calls.added.map((a) => [a.filename, a.accountId])));
+  check('a file that went in leaves the dialog', !!dialog() && !line('main-oct.csv'), dialog() && dialog().textContent);
   const bankSel = byLabel('Bank for Joint');
-  check('needs_bank opens a setup inside the zone, not a dialog', bankSel && zone(2).contains(bankSel) && !document.querySelector('.modal'), zone(2).textContent);
+  check("needs_bank opens the bank setup on that file's line", bankSel && line('joint-sep.csv').contains(bankSel), dialog() && dialog().textContent);
+  check('and on every file that needs one, at once', byLabel('Bank for Travel') && line('revolut-jan.csv').contains(byLabel('Bank for Travel')));
   check('no matching bank yet, so it offers a new one', bankSel && bankSel.value === 'new', bankSel && bankSel.value);
   check('the existing banks are offered too', bankSel && [...bankSel.options].some((o) => o.textContent === 'Lloyds'));
   const fmtSel = byLabel('Statement format for Joint');
   check('the format is pre-selected from the file', fmtSel && fmtSel.value === 'natwest', fmtSel && fmtSel.value);
-  const nameIn = byLabel('Name of the new bank');
+  const nameIn = line('joint-sep.csv') && line('joint-sep.csv').querySelector('[aria-label="Name of the new bank"]');
   check('the new bank is named after the format to start with', nameIn && nameIn.value === 'NatWest', nameIn && nameIn.value);
   check('no product to pick for NatWest', !byLabel('Revolut account for Joint'));
   if (nameIn) await setValue(nameIn, 'NatWest Joint');
-  await press(buttonNamed('Use this bank'), 'Use this bank');
+  const useBank = (name) => line(name) && [...line(name).querySelectorAll('button')].find((b) => /Use this bank/.test(b.textContent));
+  await press(useBank('joint-sep.csv'), 'Use this bank (Joint)');
   check('creates the named bank with the chosen format', JSON.stringify(server.calls.bankCreate) === '[["NatWest Joint","natwest"]]', JSON.stringify(server.calls.bankCreate));
   check('points the account at it', JSON.stringify(server.calls.setBank) === '[[2,2,null]]', JSON.stringify(server.calls.setBank));
   check('and sends the file again', server.calls.added.filter((a) => a.filename === 'joint-sep.csv').length === 2, JSON.stringify(server.calls.added.map((a) => a.filename)));
-  check('the file is in the zone and the setup is gone', /joint-sep\.csv/.test(zone(2).textContent) && !byLabel('Bank for Joint'), zone(2).textContent);
-  check('the zone names its new bank', /NatWest Joint/.test(zone(2).textContent), zone(2).textContent);
+  check('which then leaves the dialog', !line('joint-sep.csv') && !!dialog(), dialog() && dialog().textContent);
 
   // Revolut: the product is chosen as well.
-  await choose(3, ['revolut-jan.csv']);
   const prodSel = byLabel('Revolut account for Travel');
-  check('a Revolut file asks which of its products this account is', prodSel && ['Current', 'Savings'].every((p) => [...prodSel.options].some((o) => o.value === p)), zone(3).textContent);
+  check('a Revolut file asks which of its products this account is', prodSel && ['Current', 'Savings'].every((p) => [...prodSel.options].some((o) => o.value === p)), line('revolut-jan.csv') && line('revolut-jan.csv').textContent);
   check('with the format pre-selected as Revolut', byLabel('Statement format for Travel') && byLabel('Statement format for Travel').value === 'revolut');
   if (prodSel) await setValue(prodSel, 'Savings');
-  await press(buttonNamed('Use this bank'), 'Use this bank (Revolut)');
+  await press(useBank('revolut-jan.csv'), 'Use this bank (Revolut)');
   check('sets the product with the bank', JSON.stringify(server.calls.setBank[1]) === '[3,3,"Savings"]', JSON.stringify(server.calls.setBank));
-  check('and the Revolut file goes in', /revolut-jan\.csv/.test(zone(3).textContent), zone(3).textContent);
+  check('with nothing left, the dialog closes and the sheet goes to Review', !dialog() && !!document.querySelector('[data-review]') && !box(), text().slice(0, 300));
 
-  /* ---- refusals are said in the zone -------------------------------- */
-  await choose(1, ['main-oct.csv']);
-  await choose(1, ['main-oct.csv']);
-  check('a repeat file is refused in its own zone', /That file is already in this upload\./.test(zone(1).textContent) && !/already in this upload/.test(zone(2).textContent), zone(1).textContent);
-
-  /* ---- 3. the Review button ------------------------------------------ */
-  check('Review is ready once a file is in', buttonNamed('Review') && !buttonNamed('Review').disabled, '');
-  await press(buttonNamed('Review'), 'Review');
-  check('Review moves to the review step', !!document.querySelector('[data-review]') && zones().length === 0, text().slice(0, 300));
-  check('Back to files returns to the zones', !!buttonNamed('Back to files'));
+  /* ---- 4. back to files: the batch is in the box, with its accounts -- */
+  check('Back to files returns to the box', !!buttonNamed('Back to files'));
   await press(buttonNamed('Back to files'), 'Back to files');
-  check('and the zones are back with their files', zones().length === 3 && /joint-sep/.test(zone(2).textContent), text().slice(0, 300));
+  const batchLine = (name) => box() && [...box().querySelectorAll('[data-batch-file]')].find((l) => l.textContent.includes(name));
+  check('the files in the upload are listed in the box', box() && box().querySelectorAll('[data-batch-file]').length === 3 && heldNames().length === 0, box() && box().textContent);
+  check('each with its account and row count', batchLine('main-oct.csv') && /Main/.test(batchLine('main-oct.csv').textContent) && /3 rows/.test(batchLine('main-oct.csv').textContent)
+    && batchLine('joint-sep.csv') && /Joint/.test(batchLine('joint-sep.csv').textContent)
+    && batchLine('revolut-jan.csv') && /Travel/.test(batchLine('revolut-jan.csv').textContent), box() && box().textContent);
+  check('the foot counts them as ready', /3 files ready to review/.test(text()), text().slice(0, 400));
+  await press(byLabel('Remove revolut-jan.csv'), 'Remove revolut-jan.csv');
+  check('removing one goes through the bridge', server.calls.removed.length === 1 && !batchLine('revolut-jan.csv'), JSON.stringify(server.calls.removed));
 
-  /* ---- 4. a pending upload with rows reopens on Review --------------- */
+  // A file already in the upload is refused on its line.
+  await choose([['main-oct.csv', 'acct:1']]);
+  check('a held file sits beside the batch', heldNames().join() === 'main-oct.csv' && box() && box().querySelectorAll('[data-batch-file]').length === 2, box() && box().textContent);
+  await press(buttonNamed('Review'), 'Review, a repeat');
+  await press(addBtn(), 'Add and review (a repeat)');
+  check('a repeat file is refused on its own line', line('main-oct.csv') && /That file is already in this upload\./.test(line('main-oct.csv').textContent), dialog() && dialog().textContent);
+  await press(cancelBtn(), 'Cancel the repeat');
+  await press(box() && box().querySelector('[data-held-file] button'), 'Remove the held repeat');
+
+  /* ---- 5. Review with only the batch goes straight there ------------- */
+  const guessesBefore = server.calls.guesses.length;
+  check('Review is ready with only the batch', buttonNamed('Review') && !buttonNamed('Review').disabled);
+  await press(buttonNamed('Review'), 'Review, nothing held');
+  check('no dialog, straight to the review', !dialog() && !!document.querySelector('[data-review]') && server.calls.guesses.length === guessesBefore, text().slice(0, 300));
+
+  /* ---- 6. a pending upload with rows reopens on Review --------------- */
   server.files = [
     { id: 201, accountId: 1, filename: 'main-oct.csv', rowCount: 8 },
     { id: 202, accountId: 2, filename: 'joint-oct.csv', rowCount: 5 },
   ];
   server.rows = reviewRows();
   await mount();
-  check('reopens on Review', !!document.querySelector('[data-review]') && zones().length === 0, text().slice(0, 300));
+  check('reopens on Review', !!document.querySelector('[data-review]') && !box(), text().slice(0, 300));
   const sections = () => [...document.querySelectorAll('[data-account-section]')];
   const section = (id) => document.querySelector('[data-account-section="' + id + '"]');
   check('one merged list, a section per account with rows', sections().map((x) => x.getAttribute('data-account-section')).join(',') === '1,2', sections().length + '');
   const sep = (id) => section(id) && section(id).querySelector('[data-account-separator]');
   check('a separator names the account and its bank', sep(1) && /Main/.test(sep(1).textContent) && /Lloyds/.test(sep(1).textContent), sep(1) && sep(1).textContent);
-  check('with a quiet row count', sep(1) && /8 rows/.test(sep(1).textContent) && sep(2) && /8 rows/.test(sep(2).textContent), (sep(1) && sep(1).textContent) + ' / ' + (sep(2) && sep(2).textContent));
+  check('with a quiet row count, its transfers left out', sep(1) && /8 rows/.test(sep(1).textContent) && sep(2) && /7 rows/.test(sep(2).textContent), (sep(1) && sep(1).textContent) + ' / ' + (sep(2) && sep(2).textContent));
   check('the second account names its bank too', sep(2) && /Joint/.test(sep(2).textContent) && /NatWest Joint/.test(sep(2).textContent), sep(2) && sep(2).textContent);
   const rowEl = (id) => document.querySelector('[data-row-id="' + id + '"]');
+  const tickOf12 = () => rowEl(12) && rowEl(12).querySelector('input[type="checkbox"]');
   check('a row shows its date, name and amount', rowEl(1) && /3 Oct/.test(rowEl(1).textContent) && rowEl(1).querySelector('input[aria-label="Name for Tesco"]') && rowEl(1).textContent.includes('−£42.10'), rowEl(1) && rowEl(1).textContent);
+
+  /* ---- 4b. transfers sit in their own section, at the foot ----------- */
+  const transfers = () => document.querySelector('[data-transfers]');
+  const transfersFold = () => transfers() && transfers().querySelector('button[data-transfers-fold]');
+  const transfersGroup = (id) => transfers() && transfers().querySelector('[data-transfers-account="' + id + '"]');
+  const openTransfers = async () => { if (transfersFold() && transfersFold().getAttribute('aria-expanded') !== 'true') await press(transfersFold(), 'the Transfers disclosure'); };
+  check('one Transfers section, inside the list', document.querySelectorAll('[data-transfers]').length === 1 && document.querySelector('.upload-list').contains(transfers()), String(document.querySelectorAll('[data-transfers]').length));
+  check('after every account section', transfers() && sections().every((x) => x.compareDocumentPosition(transfers()) & Node.DOCUMENT_POSITION_FOLLOWING));
+  check('no transfer is left among its account rows', ![12, 17].some((id) => sections().some((x) => x.querySelector('[data-row-id="' + id + '"]'))), sections().map((x) => x.textContent).join(' / '));
+  check('an account of only transfers draws no section', !section(3), sections().length + '');
+  check('the section is a disclosure with its count', transfersFold() && transfersFold().textContent.trim() === '3 transfers', transfersFold() && transfersFold().textContent);
+  check('closed by default', transfersFold() && transfersFold().getAttribute('aria-expanded') === 'false' && ![12, 17, 18].some((id) => rowEl(id)), transfers() && transfers().innerHTML.slice(0, 300));
+  await press(transfersFold(), 'the Transfers disclosure');
+  check('opening it shows every transfer', transfersFold().getAttribute('aria-expanded') === 'true' && [12, 17, 18].every((id) => transfers().contains(rowEl(id))), transfers().textContent);
+  check('each under the account it came from', transfersGroup(1) && transfersGroup(1).contains(rowEl(17)) && /Main/.test(transfersGroup(1).querySelector('[data-transfers-account-name]').textContent)
+    && transfersGroup(2) && transfersGroup(2).contains(rowEl(12)) && /Joint/.test(transfersGroup(2).querySelector('[data-transfers-account-name]').textContent)
+    && transfersGroup(3) && transfersGroup(3).contains(rowEl(18)) && /Travel/.test(transfersGroup(3).querySelector('[data-transfers-account-name]').textContent), transfers().textContent);
+  check('the accounts in their own order', [...transfers().querySelectorAll('[data-transfers-account]')].map((g) => g.getAttribute('data-transfers-account')).join() === '1,2,3');
+  check('a transfer row is drawn as before, its tick and menu there', tickOf12() && !tickOf12().checked && rowEl(12).querySelector('button[data-row-menu]'), rowEl(12) && rowEl(12).outerHTML.slice(0, 300));
+  await press(transfersFold(), 'the Transfers disclosure again');
+  check('and it closes again', transfersFold().getAttribute('aria-expanded') === 'false' && ![12, 17, 18].some((id) => rowEl(id)));
 
   /* ---- 5. label chips, coloured by severity -------------------------- */
   const chips = (id) => (rowEl(id) ? [...rowEl(id).querySelectorAll('.upload-chip')] : []);
   check('a warn label is an amber chip with its text', chips(4).length === 1 && chips(4)[0].classList.contains('is-warn') && chips(4)[0].textContent === 'Check category', chips(4).map((c) => c.className + ':' + c.textContent).join());
   check('a block label is an ember chip', chips(2).length === 1 && chips(2)[0].classList.contains('is-block') && chips(2)[0].textContent === 'Already imported', chips(2).map((c) => c.className).join());
+  await openTransfers();
   check('an info label is a neutral chip', chips(12).length === 1 && chips(12)[0].classList.contains('is-info') && chips(12)[0].textContent === 'Transfer', chips(12).map((c) => c.className).join());
   check('an ok row has no chip', chips(1).length === 0, chips(1).length + '');
   check('a row with no category wears an amber chip, not an ember one', chips(14).length === 1 && chips(14)[0].classList.contains('is-warn') && chips(14)[0].textContent === 'No category', chips(14).map((c) => c.className).join());
@@ -460,11 +630,11 @@ window.__runTests = async () => {
   };
   check('a blocked row sinks to the bottom of its section', sunk(1, [2]), order(1).join());
   check('in every section', sunk(2, [9, 10]), order(2).join());
-  check('and otherwise keeps the statement order', order(2).slice(0, 3).join() === '11,12,13', order(2).join());
+  check('and otherwise keeps the statement order', order(2).slice(0, 3).join() === '11,13,14', order(2).join());
   check('a blocked row is dimmed', rowEl(2).classList.contains('is-blocked'));
   check('its tick cannot be ticked', rowEl(2).querySelector('input[type="checkbox"]').disabled && !rowEl(2).querySelector('input[type="checkbox"]').checked);
   check('nor its category changed', rowEl(2).querySelector('select').disabled);
-  check('a row blocked only for want of a category stays where it is', order(2).join() === '11,12,13,14,15,16,9,10', order(2).join());
+  check('a row blocked only for want of a category stays where it is', order(2).join() === '11,13,14,15,16,9,10', order(2).join());
   check('not dimmed, its category still to be picked', rowEl(14) && !rowEl(14).classList.contains('is-blocked') && !rowEl(14).querySelector('select').disabled, rowEl(14) && rowEl(14).className);
   check('but not tickable until it has one', rowEl(14) && rowEl(14).querySelector('input[type="checkbox"]').disabled);
   check('an unblocked row stays live', !rowEl(1).classList.contains('is-blocked') && !rowEl(1).querySelector('input[type="checkbox"]').disabled);
@@ -472,7 +642,7 @@ window.__runTests = async () => {
   /* ---- 7. filter chips across every account ------------------------- */
   const filter = (key) => document.querySelector('[data-filter="' + key + '"]');
   check('a filter chip per label, with its count', filter('possible_duplicate') && filter('possible_duplicate').textContent === 'Possible duplicate · 1', filter('possible_duplicate') && filter('possible_duplicate').textContent);
-  check('counted across every account', filter('out_of_month') && filter('out_of_month').textContent === 'Outside this month · 3' && filter('transfer') && /· 1$/.test(filter('transfer').textContent), filter('out_of_month') && filter('out_of_month').textContent);
+  check('counted across every account', filter('out_of_month') && filter('out_of_month').textContent === 'Outside this month · 3' && filter('transfer') && /· 3$/.test(filter('transfer').textContent), filter('out_of_month') && filter('out_of_month').textContent);
   check('the filter row sits above the list', (() => { const f = document.querySelector('[data-filters]'); const l = document.querySelector('[data-account-section]'); return f && l && (f.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING); })());
   check('no chip for ok', !filter('ok'));
   await press(filter('possible_duplicate'), 'the Possible duplicate filter');
@@ -480,6 +650,14 @@ window.__runTests = async () => {
   check('filtering keeps only the rows carrying that label', visibleRows().join() === '8', visibleRows().join());
   check('the chip says it is on', filter('possible_duplicate').getAttribute('aria-pressed') === 'true');
   check('a section with nothing left drops out', !section(2), sections().length + '');
+  check('and with no transfer found, there is no Transfers section', !transfers());
+  await press(filter('transfer'), 'the Transfer filter');
+  check('filtering for transfers shows them in their section, open', !sections().length && transfersFold() && transfersFold().getAttribute('aria-expanded') === 'true'
+    && transfersFold().textContent.trim() === '3 transfers' && visibleRows().join() === '17,12,18', visibleRows().join() + ' / ' + (transfers() && transfers().innerHTML.slice(0, 300)));
+  await press(transfersFold(), 'the Transfers disclosure, under a filter');
+  check('which still closes on a click', transfersFold().getAttribute('aria-expanded') === 'false' && visibleRows().length === 0, visibleRows().join());
+  await press(filter('transfer'), 'the Transfer filter again');
+  check('clearing the filter leaves the section closed again', transfersFold() && transfersFold().getAttribute('aria-expanded') === 'false' && !rowEl(12), transfersFold() && transfersFold().outerHTML);
   await press(filter('not_in_month'), 'the Not in this month filter');
   check('another label filters across accounts too', visibleRows().join() === '11', visibleRows().join());
   await press(filter('not_in_month'), 'the Not in this month filter again');
@@ -520,6 +698,7 @@ window.__runTests = async () => {
   await settle();
   check('writing a note sends it', lastUpdate() === '[1,{"note":"Weekly shop, for both"}]', lastUpdate());
   check('and a written note stays on show', noteField('Tesco Extra') && noteField('Tesco Extra').value === 'Weekly shop, for both');
+  await openTransfers();
   check('a transfer takes no note', byLabel('Add a note to To savings') && byLabel('Add a note to To savings').disabled);
   check('nor does a row that cannot be imported', byLabel('Add a note to Pending') && byLabel('Add a note to Pending').disabled);
 
@@ -565,10 +744,14 @@ window.__runTests = async () => {
   await pickOption(1, 'data-transfer', 'Transfer on Tesco Extra');
   check('marking a transfer sends the kind', lastUpdate() === '[1,{"kind":"transfer"}]', lastUpdate());
   check('and the menu closes', !openMenu());
+  check('the row leaves its account for the Transfers section', !section(1).contains(rowEl(1)) && transfersFold() && transfersFold().textContent.trim() === '4 transfers', transfersFold() && transfersFold().textContent);
+  await openTransfers();
+  check('under its account there', transfersGroup(1) && transfersGroup(1).contains(rowEl(1)), transfers() && transfers().textContent);
   menu = await optionsOf(1);
   check('the menu shows it on', menu && menu.querySelector('button[data-transfer]').getAttribute('aria-pressed') === 'true');
   await press(menu && menu.querySelector('button[data-transfer]'), 'Transfer on Tesco Extra again');
   check('and back to spending', lastUpdate() === '[1,{"kind":"spend"}]', lastUpdate());
+  check('which puts it back in its account section', section(1).contains(rowEl(1)) && !transfers().contains(rowEl(1)) && transfersFold().textContent.trim() === '3 transfers', transfersFold().textContent);
 
   // Ticking a transfer imports it as a spend, unless transfers are locked.
   const tickOf = (id) => rowEl(id) && rowEl(id).querySelector('input[type="checkbox"]');
@@ -576,7 +759,9 @@ window.__runTests = async () => {
   check('a transfer starts unticked, and can be ticked', tickOf(12) && !tickOf(12).checked && !tickOf(12).disabled);
   await press(tickOf(12), 'the tick on To savings');
   check('ticking a transfer makes it a spend, ticked', lastUpdate() === '[12,{"kind":"spend","included":true}]', lastUpdate());
+  check('and back among its account rows', section(2).contains(rowEl(12)) && !transfers().contains(rowEl(12)));
   await pickOption(12, 'data-transfer', 'Transfer on To savings, again');
+  check('the Transfers section stays open as rows come and go', transfersFold().getAttribute('aria-expanded') === 'true' && transfers().contains(rowEl(12)));
   check('a switch on the review locks transfers, off at first', lockBtn() && lockBtn().getAttribute('aria-pressed') === 'false', lockBtn() && lockBtn().outerHTML);
   await press(lockBtn(), 'Lock transfers');
   check('turning it on is saved as a setting', JSON.stringify((server.calls.settings || []).at(-1)) === '{"lockTransfers":true}', JSON.stringify(server.calls.settings));
@@ -662,7 +847,6 @@ window.__runTests = async () => {
   check('and so does the summary', summary() && summary().textContent.includes('3 entries · £75.10'), summary() && summary().textContent);
 
   /* ---- discarding the upload, with a confirmation -------------------- */
-  const dialog = () => document.querySelector('.modal[role="dialog"]');
   await press(buttonNamed('Discard'), 'Discard');
   check('Discard asks first', dialog() && /discard/i.test(dialog().textContent), dialog() ? dialog().textContent : 'no dialog');
   check('nothing discarded yet', server.calls.discard.length === 0);
@@ -671,7 +855,7 @@ window.__runTests = async () => {
   await press(buttonNamed('Discard'), 'Discard again');
   await press(dialog() && [...dialog().querySelectorAll('button')].find((b) => /Discard upload/.test(b.textContent)), 'Discard upload');
   check('confirming discards the pending upload', JSON.stringify(server.calls.discard) === '[7]', JSON.stringify(server.calls.discard));
-  check('and goes back to empty zones', zones().length === 3 && !document.querySelector('[data-review]') && !/main-oct/.test(text()), text().slice(0, 300));
+  check('and goes back to an empty box', !!box() && !document.querySelector('[data-review]') && !/main-oct/.test(text()), text().slice(0, 300));
 
   /* ---- 12. Confirm imports and refreshes the month ------------------- */
   server.batch = { id: 8, status: 'pending', createdAt: '2026-10-18 10:00:00' };
@@ -692,7 +876,7 @@ window.__runTests = async () => {
   await mount();
   const prev = () => document.querySelector('[data-previous-imports]');
   check('this month imports are listed at the foot of the sheet', prev() && prev().textContent.includes('18 Oct') && prev().textContent.includes('main-oct.csv') && prev().textContent.includes('joint-oct.csv') && /3 entries/.test(prev().textContent), prev() && prev().textContent);
-  check('below the zones', prev() && zones()[0] && (zones()[0].compareDocumentPosition(prev()) & Node.DOCUMENT_POSITION_FOLLOWING));
+  check('below the box', prev() && box() && (box().compareDocumentPosition(prev()) & Node.DOCUMENT_POSITION_FOLLOWING));
   const loadsBeforeUndo = server.calls.getMonth;
   await press(byLabel('Undo the import of 18 Oct'), 'Undo the import');
   check('Undo asks first', dialog() && /undo/i.test(dialog().textContent) && /3 entries/.test(dialog().textContent), dialog() ? dialog().textContent : 'no dialog');
@@ -703,6 +887,225 @@ window.__runTests = async () => {
   check('the upload is back in progress, on Review', !!document.querySelector('[data-review]') && !!document.querySelector('[data-row-id="1"]'), text().slice(0, 300));
   check('and it leaves the list of previous imports', !prev() || !prev().textContent.includes('main-oct.csv'), prev() && prev().textContent);
 
+  /* ---- 14. the empty state is for an upload with nothing at all ------- */
+  const empty = () => document.querySelector('[data-review] .empty');
+  server.rows = reviewRows().filter((r) => r.kind === 'transfer');
+  await mount();
+  check('an upload of only transfers shows them, not the empty state', !empty() && transfers() && !sections().length && transfersFold().textContent.trim() === '3 transfers', text().slice(0, 300));
+  server.rows = [];
+  await mount();
+  await press(buttonNamed('Review'), 'Review, with no rows');
+  check('with nothing at all, the empty state', empty() && /None of these files had a transaction/.test(empty().textContent) && !transfers(), text().slice(0, 300));
+
+  /* ---- 15. Fetch from bank: the start date and the accounts ---------- */
+  server.batch = null; server.files = []; server.rows = [];
+  server.bankStatus = { encryptionAvailable: true, hasKey: true, accounts: [
+    { key: 'b1/a1', label: 'Example Bank Everyday ••1234', currency: 'GBP', linkedAccountId: 1 },
+    { key: 'b1/a2', label: 'Example Bank Saver', currency: 'GBP', linkedAccountId: 2 },
+    { key: 'b2/a9', label: 'Other Bank Spare', currency: 'GBP', linkedAccountId: null },
+  ] };
+  await mount();
+  const fetchBox = () => document.querySelector('[data-bank-fetch]');
+  // Each date is a button that shows it as "1 Oct", over a hidden native
+  // date input that holds the value and opens the calendar.
+  const dateIn = (label) => document.querySelector('[data-date-pick="' + label + '"]');
+  const dateBtn = (label) => [...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || '').startsWith(label + ' '));
+  const startIn = () => dateIn('Fetch from');
+  const tickFor = (label) => byLabel('Fetch ' + label);
+  const fetchBtn = () => fetchBox() && [...fetchBox().querySelectorAll('button')].find((b) => /Fetch/.test(b.textContent));
+  check('the fetch section is there with a linked account', !!fetchBox(), text().slice(0, 300));
+  check('the start holds a hidden date input', startIn() && startIn().type === 'date' && startIn().getAttribute('aria-hidden') === 'true', startIn() && startIn().outerHTML);
+  check('it starts on the 1st of the month', startIn() && startIn().value === '2026-10-01', startIn() && startIn().value);
+  check('shown as day and short month, as the rest of Month Budget', dateBtn('Fetch from') && dateBtn('Fetch from').textContent.trim() === '1 Oct',
+    dateBtn('Fetch from') && dateBtn('Fetch from').outerHTML);
+  check('the button names the date it holds', dateBtn('Fetch from') && dateBtn('Fetch from').getAttribute('aria-label') === 'Fetch from 1 Oct');
+  check('it can reach back to the 1st of the month before', startIn() && startIn().min === '2026-09-01', startIn() && startIn().min);
+  check('and no later than the end', startIn() && startIn().max === '2026-10-30', startIn() && startIn().max);
+  const endIn = () => dateIn('Fetch to');
+  check('the end is a date too, starting on the last Friday', endIn() && endIn().type === 'date' && endIn().value === '2026-10-30', endIn() && endIn().outerHTML);
+  check('shown as "30 Oct"', dateBtn('Fetch to') && dateBtn('Fetch to').textContent.trim() === '30 Oct', dateBtn('Fetch to') && dateBtn('Fetch to').outerHTML);
+  // The accounts are in a dropdown of tickboxes, opened from its button.
+  const pick = () => fetchBox() && fetchBox().querySelector('[data-bank-pick]');
+  const ticks = () => [...document.querySelectorAll('.upload-bank-menu input[type="checkbox"]')];
+  check('the accounts are behind a dropdown, all of them chosen', pick() && /All accounts/.test(pick().textContent) && ticks().length === 0, pick() && pick().outerHTML);
+  await press(pick(), 'the accounts dropdown');
+  check('a tickbox per linked bank account, by its label',
+    tickFor('Example Bank Everyday ••1234') && tickFor('Example Bank Saver') && !tickFor('Other Bank Spare')
+    && ticks().length === 2, document.body.innerHTML.slice(0, 200));
+  check('all ticked to start with', tickFor('Example Bank Everyday ••1234') && tickFor('Example Bank Everyday ••1234').checked && tickFor('Example Bank Saver').checked);
+  await press(tickFor('Example Bank Saver'), 'the Saver tickbox');
+  check('unticking leaves it unticked', tickFor('Example Bank Saver') && !tickFor('Example Bank Saver').checked);
+  check('the dropdown says how many are chosen', pick() && /Example Bank Everyday/.test(pick().textContent), pick() && pick().textContent);
+  await setValue(startIn(), '2026-09-15');
+  check('the start can be changed', startIn() && startIn().value === '2026-09-15', startIn() && startIn().value);
+  check('and the button shows the new date', dateBtn('Fetch from') && dateBtn('Fetch from').textContent.trim() === '15 Sep', dateBtn('Fetch from') && dateBtn('Fetch from').outerHTML);
+  await press(fetchBtn(), 'Fetch from bank');
+  check('only the ticked account is fetched, from the chosen start',
+    JSON.stringify(server.calls.fetched) === '[[1,1,"2026-09-15","2026-10-30",["b1/a1"]]]', JSON.stringify(server.calls.fetched));
+  await press(tickFor('Example Bank Everyday ••1234'), 'the Everyday tickbox');
+  check('with none ticked, Fetch waits', fetchBtn() && fetchBtn().disabled, fetchBtn() && fetchBtn().outerHTML);
+  const rangeHint = () => fetchBox() && fetchBox().querySelector('[data-bank-range]');
+  await press(tickFor('Example Bank Everyday ••1234'), 'the Everyday tickbox again');
+  check('no range hint while the start is in range', !rangeHint(), rangeHint() && rangeHint().outerHTML);
+  await setValue(startIn(), '2026-08-31');
+  check('a start before the range: Fetch waits', fetchBtn() && fetchBtn().disabled, fetchBtn() && fetchBtn().outerHTML);
+  check('and says the dates it takes', rangeHint() && /1 Sep/.test(rangeHint().textContent) && /31 Oct/.test(rangeHint().textContent), fetchBox() && fetchBox().textContent);
+  check('the date is marked invalid', dateBtn('Fetch from') && dateBtn('Fetch from').getAttribute('aria-invalid') === 'true', dateBtn('Fetch from') && dateBtn('Fetch from').outerHTML);
+  await setValue(startIn(), '2026-10-01');
+  check('back in range, the hint goes and Fetch is ready', !rangeHint() && fetchBtn() && !fetchBtn().disabled, fetchBox() && fetchBox().textContent);
+
+  /* ---- 15b. the end date: today, or the month's own end if that is past */
+  // December counts 28 Nov to 25 Dec. On 3 Dec its end is still ahead, so the
+  // fetch ends today; on 28 Dec it is past, so the fetch ends on it. No day
+  // after today can be picked either way, and the start can't pass the end.
+  const DEC = { month: '2026-12', period: { from: '2026-11-28', to: '2026-12-25' } };
+  server.calls.fetched = [];
+  await mount({ ...DEC, today: new Date(2026, 11, 3, 15, 0) });
+  check('the month still running: the end starts on today', endIn() && endIn().value === '2026-12-03'
+    && dateBtn('Fetch to') && dateBtn('Fetch to').textContent.trim() === '3 Dec', endIn() && endIn().outerHTML);
+  check('the month still running: no day after today can be picked', endIn() && endIn().max === '2026-12-03', endIn() && endIn().max);
+  check("the start begins on the month's own first day", startIn() && startIn().value === '2026-11-28'
+    && dateBtn('Fetch from') && dateBtn('Fetch from').textContent.trim() === '28 Nov', startIn() && startIn().outerHTML);
+  check('the start can be no later than the end', startIn() && startIn().max === '2026-12-03', startIn() && startIn().max);
+  await press(fetchBtn(), 'Fetch from bank, December');
+  const fetchedDates = () => JSON.stringify(server.calls.fetched.map((c) => [c[1], c[2], c[3]]));
+  check('what is fetched is what is shown', fetchedDates() === '[[1,"2026-11-28","2026-12-03"],[2,"2026-11-28","2026-12-03"]]', fetchedDates());
+  await mount({ ...DEC, today: new Date(2026, 11, 28, 15, 0) });
+  check("the month's end past: the end starts on it", endIn() && endIn().value === '2026-12-25'
+    && dateBtn('Fetch to') && dateBtn('Fetch to').textContent.trim() === '25 Dec', endIn() && endIn().outerHTML);
+  check("the month's end past: days up to today can be picked, none after", endIn() && endIn().max === '2026-12-28', endIn() && endIn().max);
+  await setValue(endIn(), '2026-12-10');
+  check('an earlier end holds the start back to it', startIn() && startIn().max === '2026-12-10' && endIn().min === '2026-11-28',
+    startIn() && startIn().outerHTML);
+  check('and the end shows the day picked', dateBtn('Fetch to') && dateBtn('Fetch to').textContent.trim() === '10 Dec', dateBtn('Fetch to') && dateBtn('Fetch to').outerHTML);
+  await mount();
+
+  /* ---- 16. statements above Fetch from bank, one column -------------- */
+  // The page links the app's real stylesheet and the window is 1280 wide,
+  // so these read layout, not class names.
+  const statements = () => box() && box().querySelector('[data-upload-statements]');
+  const bankSide = () => box() && box().querySelector('[data-bank-side]');
+  const rect = (el) => el.getBoundingClientRect();
+  const stacked = () => {
+    const l = statements(), r = bankSide();
+    if (!l || !r) return null;
+    return { st: rect(l), bank: rect(r), w: rect(box()) };
+  };
+  let g = stacked();
+  check('the fetch and the statements are both in the box', !!g, box() && box().innerHTML.slice(0, 400));
+  if (g) {
+    check('the statements are above the fetch, in one column',
+      g.st.bottom <= g.bank.top + 1 && Math.abs(g.bank.left - g.st.left) < 2, JSON.stringify({ bank: g.bank, st: g.st }));
+    const or = box().querySelector('.upload-or');
+    check('an "or" sits between them', or && /^or$/.test(or.textContent.trim()) && rect(or).top >= g.st.bottom - 1 && rect(or).bottom <= g.bank.top + 1,
+      or ? JSON.stringify(rect(or)) : 'no .upload-or');
+    check('both are as wide as the box', g.st.width > g.w.width * 0.8 && g.bank.width > g.w.width * 0.8, g.st.width + ' / ' + g.bank.width + ' of ' + g.w.width);
+    check('the drop zone is in the statements section', statements().contains(box().querySelector('.upload-drop')));
+    check('the fetch is in the other', bankSide().contains(fetchBox()) && !statements().contains(fetchBox()));
+    check('the fetch section is headed Fetch from bank', /Fetch from bank/.test((bankSide().querySelector('.eyebrow') || {}).textContent || ''), bankSide().textContent);
+  }
+  check('linked, the fetch column is not marked disabled', bankSide() && !bankSide().classList.contains('is-disabled') && !bankSide().querySelector('[data-bank-none]'), bankSide() && bankSide().outerHTML.slice(0, 300));
+
+  // Files in the upload sit across the whole box, over both sections.
+  await choose(['wide-list.csv']);
+  const list = box() && box().querySelector('.upload-files');
+  check('the file list spans the box, above the sections', list && statements() && !statements().contains(list) && rect(list).bottom <= rect(statements()).top + 1
+    && rect(list).width > rect(box()).width * 0.8, list && JSON.stringify(rect(list)));
+
+  // A refusal still shows, across the box under the sections.
+  server.fetchRefusal = 'The bank has no transactions for that period.';
+  await press(fetchBtn(), 'Fetch from bank, refused');
+  server.fetchRefusal = null;
+  const err = box() && box().querySelector('.upload-box-error');
+  check('the refusal is shown under both sections', err && /no transactions/.test(err.textContent) && bankSide()
+    && rect(err).top >= rect(bankSide()).bottom - 1 && !bankSide().contains(err), err ? err.outerHTML : text().slice(0, 300));
+
+  // No linked account: the column is still there, greyed, under the
+  // statements, and says what to do in Settings: connect a bank when there is
+  // no connection, link an account when there is one.
+  const noneLinked = async (status, why, says) => {
+    server.bankStatus = status;
+    await mount();
+    const side = bankSide();
+    check(why + ': the fetch column is still there', !!side && !!fetchBox(), text().slice(0, 300));
+    if (!side) return;
+    check(why + ': its Fetch button is disabled', fetchBtn() && fetchBtn().disabled, fetchBtn() && fetchBtn().outerHTML);
+    const hint = side.querySelector('[data-bank-none]');
+    check(why + ': it says what to do in Settings', hint && says.test(hint.textContent), hint ? hint.textContent : side.textContent);
+    const st = statements();
+    check(why + ': the statements come first', st && rect(st).bottom <= rect(side).top + 1, st && JSON.stringify({ st: rect(st), bank: rect(side) }));
+    check(why + ': its dates are disabled too', dateBtn('Fetch from') && dateBtn('Fetch from').disabled && dateBtn('Fetch to') && dateBtn('Fetch to').disabled);
+    check(why + ': it is styled as disabled', side.classList.contains('is-disabled')
+      && parseFloat(getComputedStyle(side.querySelector('.upload-bank-when')).opacity) < 1, side.className);
+    check(why + ': the hint itself is not greyed out', hint && parseFloat(getComputedStyle(hint).opacity) === 1);
+    check(why + ': nothing to tick', side.querySelectorAll('input[type="checkbox"]').length === 0);
+    check(why + ': the disabled button points at the hint', hint && hint.id && fetchBtn()
+      && (fetchBtn().getAttribute('aria-describedby') || '').split(' ').includes(hint.id), fetchBtn() && fetchBtn().outerHTML);
+  };
+  const CONNECT = /^Connect a bank in Settings to fetch from it\.$/;
+  const LINK = /^No bank account is linked\. Link one in Settings, under Bank connection\.$/;
+  await noneLinked({ encryptionAvailable: true, hasKey: false, accounts: [] }, 'no key', CONNECT);
+  await noneLinked({ encryptionAvailable: true, hasKey: true, accounts: [
+    { key: 'b2/a9', label: 'Other Bank Spare', currency: 'GBP', linkedAccountId: null },
+  ] }, 'a key with nothing linked', LINK);
+  // A link to an account deleted since is stale: there is nothing to fetch into.
+  await noneLinked({ encryptionAvailable: true, hasKey: true, accounts: [
+    { key: 'b2/a9', label: 'Other Bank Spare', currency: 'GBP', linkedAccountId: 99 },
+  ] }, 'linked to an account that is gone', LINK);
+
+  // A status that cannot be read (a corrupt key file) still shows the column, greyed.
+  server.bankStatusError = 'The saved bank connection could not be read.';
+  await noneLinked(null, 'the status refused', CONNECT);
+  server.bankStatusError = null;
+
+  // While the status loads, the fetch section is already there: no jump when it is read.
+  let release;
+  server.bankStatusGate = new Promise((r) => { release = r; });
+  server.bankStatus = { encryptionAvailable: true, hasKey: true, accounts: [
+    { key: 'b1/a1', label: 'Example Bank Everyday ••1234', currency: 'GBP', linkedAccountId: 1 },
+  ] };
+  await mount();
+  g = stacked();
+  check('while the status loads, the fetch is already under the statements', !!g && g.st.bottom <= g.bank.top + 1,
+    box() && box().innerHTML.slice(0, 300));
+  server.bankStatusGate = null;
+  release();
+  await settle();
+  check('and once it is read, the fetch is ready', fetchBtn() && !fetchBtn().disabled && bankSide() && !bankSide().classList.contains('is-disabled'),
+    bankSide() && bankSide().outerHTML.slice(0, 300));
+
+  // One live link and one stale: enabled, with a tickbox for the live one only.
+  server.bankStatus = { encryptionAvailable: true, hasKey: true, accounts: [
+    { key: 'b1/a1', label: 'Example Bank Everyday ••1234', currency: 'GBP', linkedAccountId: 1 },
+    { key: 'b2/a9', label: 'Other Bank Spare', currency: 'GBP', linkedAccountId: 99 },
+  ] };
+  await mount();
+  check('a live and a stale link: the column is enabled', bankSide() && !bankSide().classList.contains('is-disabled') && fetchBtn() && !fetchBtn().disabled,
+    bankSide() && bankSide().outerHTML.slice(0, 300));
+  await press(fetchBox().querySelector('[data-bank-pick]'), 'the accounts dropdown');
+  check('with one tickbox, for the live link', document.querySelectorAll('.upload-bank-menu input[type="checkbox"]').length === 1
+    && tickFor('Example Bank Everyday ••1234') && !tickFor('Other Bank Spare'), fetchBox() && fetchBox().textContent);
+  check('linked, the button has no hint to point at', fetchBtn() && !fetchBtn().hasAttribute('aria-describedby'), fetchBtn() && fetchBtn().outerHTML);
+  server.bankStatus = null;
+}
+
+// Run after the window is zoomed past the narrowest breakpoint: still one column.
+window.__narrowTests = async () => {
+  results.length = 0;
+  try {
+    server.bankStatus = { encryptionAvailable: true, hasKey: true, accounts: [
+      { key: 'b1/a1', label: 'Example Bank Everyday ••1234', currency: 'GBP', linkedAccountId: 1 },
+    ] };
+    await mount();
+    const l = box() && box().querySelector('[data-upload-statements]');
+    const r = box() && box().querySelector('[data-bank-side]');
+    check('narrow: both sections are there', !!l && !!r);
+    if (l && r) {
+      const a = l.getBoundingClientRect(), b = r.getBoundingClientRect();
+      check('narrow: the window is narrow', innerWidth < 1024, String(innerWidth));
+      check('narrow: the statements are still above the fetch', a.bottom <= b.top + 1 && Math.abs(a.left - b.left) < 2, JSON.stringify({ a, b, vw: innerWidth }));
+    }
+  } catch (err) { check('the narrow suite runs to the end', false, err && err.stack ? err.stack : String(err)); }
   return results;
 };
 `;
@@ -724,11 +1127,13 @@ app.whenReady().then(async () => {
     });
     fs.writeFileSync(
       path.join(outDir, 'index.html'),
-      '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><div id="root"></div><script src="suite.js"></script></body></html>',
+      // The app's real stylesheet, so the layout checks read real boxes.
+      `<!DOCTYPE html><html data-theme="slate"><head><meta charset="utf-8"><link rel="stylesheet" href="${require('url').pathToFileURL(path.join(root, 'renderer/app.css')).href}"></head>` +
+        '<body><div id="root"></div><script src="suite.js"></script></body></html>',
       'utf8'
     );
 
-    win = new BrowserWindow({ show: false, webPreferences: { contextIsolation: false, sandbox: false } });
+    win = new BrowserWindow({ show: false, width: 1280, height: 900, useContentSize: true, webPreferences: { contextIsolation: false, sandbox: false } });
     const pageErrors = [];
     win.webContents.on('console-message', (...args) => {
       // Electron 41 passes an event object; older builds pass positional args.
@@ -739,6 +1144,11 @@ app.whenReady().then(async () => {
     });
     await win.loadFile(path.join(outDir, 'index.html'));
     const results = await win.webContents.executeJavaScript('window.__runTests()');
+    // A window under 1024px wide (the app reaches it through the View
+    // menu's zoom), where the box's two columns stack.
+    win.setContentSize(900, 900);
+    await new Promise((r) => setTimeout(r, 300));
+    results.push(...(await win.webContents.executeJavaScript('window.__narrowTests()')));
 
     assert(Array.isArray(results) && results.length > 0, 'the page suite returned nothing');
     const failed = results.filter((r) => !r.ok);

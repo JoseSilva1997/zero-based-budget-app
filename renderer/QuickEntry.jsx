@@ -1,15 +1,16 @@
 /* ============================================================
-   Quick entry - one central place to log spending for the whole month.
+   Add spend - one central place to add spending for the whole month.
+   (The file keeps its older name, QuickEntry; the app calls it Add spend.)
 
-   Type what the bank statement says: names logged before are offered back, and
+   Type what the bank statement says: names used before are offered back, and
    a chosen one already knows which budget item it belongs to, so a statement
    can be worked top to bottom without opening each item's drawer in turn. A
    name with no history needs its item picked once, and is suggested from then
    on. Everything written here lands in the normal item drawers below.
    ============================================================ */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DayField, EmptyState, FieldChip, Icons, Section } from './ui/index.js';
-import { actualDay, cx, evalMoney, flatItems, fmt, isExpr, recentEntries } from './lib/index.js';
+import { DayField, EmptyState, FieldChip, Icons, Sheet } from './ui/index.js';
+import { cx, entryDate, entryDayLabel, evalMoney, flatItems, fmt, isExpr, monthLabel, recentEntries } from './lib/index.js';
 import { useStore } from './store.jsx';
 
 /* One suggestion row. Unresolved ones (their item is not in this month) say so
@@ -43,11 +44,12 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
   const recent = useMemo(() => recentEntries(mo, 3), [mo]);
   const entryCount = useMemo(() => recentEntries(mo).length, [mo]);
 
-  // Start on the day of the entry added most recently, so a run of receipts
-  // from the same date needs no re-typing.
-  const startDay = recent.length ? actualDay(recent[0].a, month) : 1;
-  const [day, setDay] = useState(startDay);
-  useEffect(() => { setDay(startDay); }, [startDay]);
+  // Start on the full date of the entry added most recently, so a run of
+  // receipts from the same date needs no re-typing, and one from the month
+  // before stays in it.
+  const startDate = recent.length ? entryDate(recent[0].a, month) : `${month}-01`;
+  const [date, setDate] = useState(startDate);
+  useEffect(() => { setDate(startDate); }, [startDate]);
 
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
@@ -130,19 +132,19 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
     }
   };
 
-  // 'dayOverride' is for Enter pressed in the day field itself, whose new value
-  // is not in 'day' yet. Missing pieces focus the field that is missing rather
+  // 'dateOverride' is for Enter pressed in the date field itself, whose new
+  // value is not in 'date' yet. Missing pieces focus the field that is missing rather
   // than failing silently.
-  /* A logged entry clears six fields at once so the next statement line can be
+  /* An added entry clears six fields at once so the next statement line can be
      typed straight away, which means a refused write would take all six with
      it. They are cleared optimistically and handed back if the store reports
      the write did not land. */
-  const add = async (dayOverride) => {
+  const add = async (dateOverride) => {
     if (!trimmedName) { nameRef.current && nameRef.current.focus(); return; }
     if (!target) { itemRef.current && itemRef.current.focus(); return; }
     if (amtValue === null || amtValue <= 0) { amtRef.current && amtRef.current.focus(); return; }
-    const entryDay = dayOverride === undefined ? day : dayOverride;
-    const typed = { name, note, amt, itemId, picked, day: entryDay };
+    const entryOn = dateOverride === undefined ? date : dateOverride;
+    const typed = { name, note, amt, itemId, picked, date: entryOn };
     setName(""); setNote(""); setAmt(""); setItemId(null); setPicked(null); setOpen(false); setHi(-1);
     // Back to the day, selected: the next statement line is usually the same
     // date (just press Enter through) or the next one (type over it).
@@ -152,7 +154,7 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
     const { ok } = await dispatch({
       type: "addActual", month, groupId: target.groupId, itemId: target.id,
       amount: amtValue, name: trimmedName, note: note.trim(),
-      day: entryDay,
+      date: entryOn,
     });
     if (ok) return;
     // Unless the next statement line is already being typed: putting the old
@@ -160,7 +162,7 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
     const live = fieldsRef.current;
     if (live.name || live.note || live.amt || live.itemId != null) return;
     setName(typed.name); setNote(typed.note); setAmt(typed.amt);
-    setItemId(typed.itemId); setPicked(typed.picked); setDay(typed.day);
+    setItemId(typed.itemId); setPicked(typed.picked); setDate(typed.date);
     setOpen(false); setHi(-1);
     requestAnimationFrame(() => { if (amtRef.current) amtRef.current.focus(); });
   };
@@ -168,9 +170,9 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
   /* Same trade as the item drawers: a single click on a hover-revealed icon,
      in the middle of the fastest task in the app, gets an undo rather than a
      fifth confirmation dialog. The entry comes back as a new row, so its id
-     changes, but its day, name, note and amount do not. */
+     changes, but its date, name, note and amount do not. */
   const removeEntry = (a, it, g) => {
-    const restore = { amount: a.amount, name: a.name || "", note: a.note || "", day: actualDay(a, month) };
+    const restore = { amount: a.amount, name: a.name || "", note: a.note || "", date: entryDate(a, month) };
     dispatch({ type: "removeActual", month, groupId: g.id, itemId: it.id, id: a.id });
     toast(`Removed ${a.name ? `"${a.name}"` : "entry"} from ${it.name}.`, "success", {
       label: "Undo",
@@ -197,86 +199,90 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
       return;
     }
     if (e.key === "Escape") {
-      if (open) setOpen(false); else e.target.blur();
+      // With the list open, Escape closes it and not the panel behind it.
+      if (open) { e.stopPropagation(); setOpen(false); } else e.target.blur();
     }
   };
 
   if (items.length === 0) {
-    return (
-      <>
-        <Section title="Quick entry" className="qe-head" />
-        <EmptyState icon={Icons.coins} inline>Add a group and some items below, then log your spending from here.</EmptyState>
-      </>
-    );
+    return <EmptyState icon={Icons.coins} inline>Add a group and some items to the month, then add your spending from here.</EmptyState>;
   }
 
   return (
     <>
-      <Section title="Quick entry" className="qe-head">
-        <div className="qe-count">
-          <span className="num qe-count-num">{entryCount}</span>
-          <span>{entryCount === 1 ? "entry" : "entries"} logged this month</span>
-        </div>
-      </Section>
-
       <div ref={rootRef} className="panel is-unclipped qe-card">
         <div className="qe-fields">
         <div className="qe-half qe-half-what">
-          <DayField day={day} monthId={month} title="Day of month for this entry" onCommit={setDay} onEnter={add} inputRef={dayRef} tray />
+          <div className="qe-date-row">
+            <span className="qe-label">Date</span>
+            <DayField date={date} monthId={month} title="Date of this entry" onCommit={setDate} onEnter={add} inputRef={dayRef} tray withMonth />
+          </div>
 
           {/* Name + past-entry suggestions. Focusing an EMPTY field does not
-              reopen the list: it would cover the "just logged" recap the moment
+              reopen the list: it would cover the "recently added" list the moment
               an entry lands. Typing or ArrowDown opens it. */}
-          <div className="qe-name-wrap">
-            <input ref={nameRef} className="tinput tray qe-field" value={name} role="combobox"
-              aria-label="What the spending was, as it appears on your statement"
-              aria-expanded={open && shown.length > 0} aria-controls={listId} aria-autocomplete="list"
-              aria-activedescendant={open && hi >= 0 ? `${listId}-${hi}` : undefined}
-              placeholder="What was it?" autoComplete="off"
-              onChange={(e) => typeName(e.target.value)}
-              onFocus={() => { if (name.trim()) setOpen(true); }}
-              onKeyDown={onNameKeyDown} />
-            {open && shown.length > 0 && (
-              <div id={listId} role="listbox" aria-label="Previously logged entries" className="qe-sugg-list">
-                {shown.map((s, idx) => (
-                  <div key={`${s.name}|${s.itemName}`} className="qe-sugg-row">
-                    <SuggestionRow s={s} id={`${listId}-${idx}`} active={idx === hi} currency={currency} onPick={pick} />
-                  </div>
-                ))}
-              </div>
-            )}
+          <div className="qe-row">
+            <span className="qe-label">Name</span>
+            <div className="qe-name-wrap">
+              <input ref={nameRef} data-autofocus className="tinput tray qe-field" value={name} role="combobox"
+                aria-label="What the spending was, as it appears on your statement"
+                aria-expanded={open && shown.length > 0} aria-controls={listId} aria-autocomplete="list"
+                aria-activedescendant={open && hi >= 0 ? `${listId}-${hi}` : undefined}
+                placeholder="What was it?" autoComplete="off"
+                onChange={(e) => typeName(e.target.value)}
+                onFocus={() => { if (name.trim()) setOpen(true); }}
+                onKeyDown={onNameKeyDown} />
+              {open && shown.length > 0 && (
+                <div id={listId} role="listbox" aria-label="Past entries" className="qe-sugg-list">
+                  {shown.map((s, idx) => (
+                    <div key={`${s.name}|${s.itemName}`} className="qe-sugg-row">
+                      <SuggestionRow s={s} id={`${listId}-${idx}`} active={idx === hi} currency={currency} onPick={pick} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* destination item */}
-          <select ref={itemRef} value={itemId == null ? "" : String(itemId)}
-            className={cx("tinput tray qe-field qe-item-select", itemId == null && "is-empty", orphaned && "is-orphaned")}
-            aria-label="Which budget item this spending goes under"
-            onChange={(e) => { setItemId(e.target.value === "" ? null : Number(e.target.value)); }}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); amtRef.current && amtRef.current.focus(); } }}>
-            <option value="">Goes under…</option>
-            {mo.groups.filter((g) => g.items.length > 0).map((g) => (
-              <optgroup key={g.id} label={g.name}>
-                {g.items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}
-              </optgroup>
-            ))}
-          </select>
+          <div className="qe-row">
+            <span className="qe-label">Goes under</span>
+            <select ref={itemRef} value={itemId == null ? "" : String(itemId)}
+              className={cx("tinput tray qe-field qe-item-select", itemId == null && "is-empty", orphaned && "is-orphaned")}
+              aria-label="Which budget item this spending goes under"
+              onChange={(e) => { setItemId(e.target.value === "" ? null : Number(e.target.value)); }}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); amtRef.current && amtRef.current.focus(); } }}>
+              <option value="">Goes under…</option>
+              {mo.groups.filter((g) => g.items.length > 0).map((g) => (
+                <optgroup key={g.id} label={g.name}>
+                  {g.items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </div>
         </div>
 
         <div className="qe-half qe-half-amount">
-          <input className="tinput tray qe-field qe-note" value={note} aria-label="Note for this spending entry (optional)"
-            onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)"
-            onKeyDown={(e) => e.key === "Enter" && add()} />
+          <div className="qe-row">
+            <span className="qe-label">Amount</span>
+            <div className="qe-amt-cell">
+              <input ref={amtRef} className="minput tray qe-field qe-amt-input" aria-label="Amount spent" inputMode="text"
+                value={amt} onChange={(e) => setAmt(e.target.value)} placeholder={`${currency}0.00`}
+                onKeyDown={(e) => e.key === "Enter" && add()} />
+              {amtPreview !== null && <FieldChip tight>= {fmt(currency, amtPreview)}</FieldChip>}
+            </div>
+          </div>
 
-          <div className="qe-amt-cell">
-            <input ref={amtRef} className="minput tray qe-field qe-amt-input" aria-label="Amount spent" inputMode="text"
-              value={amt} onChange={(e) => setAmt(e.target.value)} placeholder={`${currency}0.00`}
+          <div className="qe-row">
+            <span className="qe-label">Note</span>
+            <input className="tinput tray qe-field qe-note" value={note} aria-label="Note for this spending entry (optional)"
+              onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)"
               onKeyDown={(e) => e.key === "Enter" && add()} />
-            {amtPreview !== null && <FieldChip tight>= {fmt(currency, amtPreview)}</FieldChip>}
           </div>
 
           <button className="btn btn-sm btn-primary qe-log-btn"
-            title={ready ? "Log this spend" : "Enter a name, an item and an amount"}
-            onClick={() => add()}><Icons.plus size={14} /> Log</button>
+            title={ready ? "Add this spend" : "Enter a name, an item and an amount"}
+            onClick={() => add()}><Icons.plus size={14} /> Add spend</button>
         </div>
         </div>
 
@@ -292,10 +298,10 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
 
         {recent.length > 0 && (
           <div className="qe-recent">
-            <div className="eyebrow qe-recent-head">Just logged</div>
+            <div className="eyebrow qe-recent-head">Recently added</div>
             {recent.map(({ a, it, g }) => (
               <div key={a.id} className="income-row qe-recent-row">
-                <span className="num qe-recent-day">{actualDay(a, month)}</span>
+                <span className="num qe-recent-day">{entryDayLabel(entryDate(a, month), month)}</span>
                 <span className="qe-recent-name truncate">
                   {a.name || <span className="qe-recent-unnamed">Unnamed</span>}
                   {a.note && <span className="qe-recent-note"> · {a.note}</span>}
@@ -316,4 +322,31 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
   );
 }
 
-export { QuickEntrySection };
+/* Add spend as a panel over the month, opened when there is spending to
+   add. */
+function QuickEntrySheet({ mo, month, currency, dispatch, onClose }) {
+  const count = recentEntries(mo).length;
+  return (
+    <Sheet label="Add spend" className="quick-sheet" closeLabel="Close add spend" onClose={onClose}
+      foot={
+      <ul className="qe-intro">
+        <li><kbd>↑</kbd> <kbd>↓</kbd> in the date change it by a day.</li>
+        <li><kbd>Tab</kbd> moves to the next field.</li>
+        <li>Pick a past name with <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Enter</kbd> to fill in where it goes.</li>
+        <li><kbd>Enter</kbd> adds the entry. The date stays for the next one.</li>
+      </ul>
+      }
+      head={
+        <div className="qe-head-id">
+          <div className="qe-head-title">Add spend</div>
+          <div className="qe-head-sub">
+            {monthLabel(month).mo} {monthLabel(month).yr} · <span className="num">{count}</span> {count === 1 ? "entry" : "entries"}
+          </div>
+        </div>
+      }>
+      <QuickEntrySection mo={mo} month={month} currency={currency} dispatch={dispatch} />
+    </Sheet>
+  );
+}
+
+export { QuickEntrySection, QuickEntrySheet };

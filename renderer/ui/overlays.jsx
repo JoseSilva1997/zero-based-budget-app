@@ -59,6 +59,26 @@ function ConfirmDialog({ title, children, confirmLabel, onConfirm, onClose, busy
   );
 }
 
+/* ---- a question with two answers ----------------------------------------
+   For a change that can be made two ways, neither of them destructive: which
+   months a rename or a move of a budget line reaches. Cancel is first and
+   takes focus, as in ConfirmDialog, so a stray Enter changes nothing; then
+   the other answer as a secondary button; then 'primary', the one the
+   question recommends, as the filled one at the end of the row. */
+function ChoiceDialog({ title, children, primary, secondary, onClose, width = 460 }) {
+  return (
+    <Modal onClose={onClose} width={width}>
+      <h3>{title}</h3>
+      <p>{children}</p>
+      <div className="dialog-actions">
+        <button className="btn btn-ghost" data-autofocus onClick={onClose}>Cancel</button>
+        <button className="btn" onClick={secondary.onPick}>{secondary.label}</button>
+        <button className="btn btn-primary" onClick={primary.onPick}>{primary.label}</button>
+      </div>
+    </Modal>
+  );
+}
+
 /* ---- the sheet ----------------------------------------------------------
    The third overlay shape: a centred surface capped at 1120px, holding a
    screen's worth of work rather than a question. The Wallet and the upload
@@ -70,7 +90,7 @@ function ConfirmDialog({ title, children, confirmLabel, onConfirm, onClose, busy
    `closeLabel`. The sheet sits inside the veil so the veil can centre it; the
    target check is what keeps a click that lands on the sheet itself from
    reaching the veil's own handler and closing it. */
-function Sheet({ label, head, closeLabel, onClose, className, children }) {
+function Sheet({ label, head, foot, closeLabel, onClose, className, children }) {
   const boxRef = useRef(null);
   useFocusTrap(boxRef, onClose);
   return (
@@ -81,6 +101,7 @@ function Sheet({ label, head, closeLabel, onClose, className, children }) {
           <button className="icon-btn sheet-close" onClick={onClose} aria-label={closeLabel} title="Close"><Icons.x size={18} /></button>
         </div>
         <div className="sheet-body">{children}</div>
+        {foot && <div className="sheet-foot">{foot}</div>}
       </aside>
     </div>
   );
@@ -96,8 +117,13 @@ function Sheet({ label, head, closeLabel, onClose, className, children }) {
 
    `children` is a function given `close`, which closes the menu and gives
    focus back to the anchor when focus was inside it. `className` adds to
-   .move-menu (the upload's sits above the sheet). */
-function AnchoredMenu({ anchorRef, label, onClose, className, children }) {
+   .move-menu (the upload's sits above the sheet).
+
+   `menu` makes it a real ARIA menu (the month's "…" actions): role="menu",
+   the caller's buttons carry role="menuitem", the arrow keys and Home/End
+   move between them, and Tab closes it back onto the anchor. Without it the
+   list stays a plain group of buttons, walked with Tab. */
+function AnchoredMenu({ anchorRef, label, onClose, className, menu, children }) {
   const ref = useRef(null);
   const placedAt = useRef(null);
   const [pos, setPos] = useState({ top: -9999, left: -9999 });
@@ -156,19 +182,33 @@ function AnchoredMenu({ anchorRef, label, onClose, className, children }) {
       window.removeEventListener("resize", close);
     };
   }, [anchorRef, close]);
+  // The menu role's keyboard contract, only when `menu` claims the role.
+  const onMenuKey = (e) => {
+    if (e.key === "Tab") { e.preventDefault(); close(); return; }
+    const list = [...ref.current.querySelectorAll('[role="menuitem"]:not(:disabled)')];
+    if (!list.length) return;
+    const at = list.indexOf(document.activeElement);
+    const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: list.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    list[(next + list.length) % list.length].focus();
+  };
   return createPortal(
-    // A plain labelled group of buttons, not role="menu": the list is walked
-    // with Tab like any other button group, and none of the arrow-key/Home/End
-    // roving-tabindex contract a real menu role promises is implemented here.
-    // Claiming the role without the behaviour is worse than not claiming it.
+    // By default a plain labelled group of buttons, not role="menu": the list
+    // is walked with Tab like any other button group. Claiming the menu role
+    // without its arrow-key contract is worse than not claiming it, so only
+    // `menu` claims it, and onMenuKey is that contract.
     // Escape stops here, so it closes the menu and not a sheet behind it.
-    <div ref={ref} className={className ? `move-menu ${className}` : "move-menu"} role="group" aria-label={label}
+    <div ref={ref} className={className ? `move-menu ${className}` : "move-menu"} role={menu ? "menu" : "group"} aria-label={label}
       style={{ top: pos.top, left: pos.left }}
-      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } }}>
+      onKeyDown={(e) => {
+        if (e.key === "Escape") { e.stopPropagation(); close(); return; }
+        if (menu) onMenuKey(e);
+      }}>
       {children(close)}
     </div>,
     document.body
   );
 }
 
-export { Modal, ConfirmDialog, Sheet, AnchoredMenu };
+export { Modal, ConfirmDialog, ChoiceDialog, Sheet, AnchoredMenu };

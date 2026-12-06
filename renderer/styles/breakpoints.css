@@ -39,24 +39,20 @@
 @media (max-width: 1199px) {
   :root {
     --sidebar-w: 208px;
-    --budget-cols: 1fr 150px 158px 78px;
   }
   .main-inner { padding: 26px 28px 72px; }
-  /* Both halves of dropping the column: the header cell and the item row's
-     cell. .item-diff-cell has to be named explicitly, because budget.css gives
-     it a display of its own at the same specificity; this only wins by being
-     imported later. */
-  .col-diff, .item-diff-cell { display: none; }
   /* The pie beside "Saved each month" is about 290px wide here: too narrow
      for the pie and its legend side by side without cutting group names, so
      the legend goes under the pie. */
   .pie-split { grid-template-columns: minmax(0, 1fr); }
   .pie-plot { width: 100%; max-width: 240px; margin: 0 auto; }
+  /* Two columns of groups need the width; below this they stack. */
+  .group-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 1023px) {
   :root {
     --sidebar-w: 184px;
-    --budget-cols: 1fr 136px 144px 68px;
+    --budget-cols: minmax(0, 1fr) auto 28px;
   }
   .main-inner { padding: 22px 20px 64px; }
   .sidebar { padding: 16px 12px; }
@@ -71,7 +67,7 @@
      and weight 700 is wider than the room left beside a 20px icon. */
   .nav-item { padding: 10px 12px; gap: 10px; font-size: var(--text-13); }
   .nav-item svg { width: 18px; height: 18px; }
-  .month-title .mo, .page-title { font-size: var(--text-28); }
+  .page-title { font-size: var(--text-28); }
   .find-bar { right: 20px; }
   .app.find-open .main-inner { padding-top: 76px; }
 }

@@ -4,9 +4,11 @@
    unique within it on its normalised name; a month refers to it through a
    plan line (budget_items), and the plan line's entries are the spending.
 
-   Renaming or moving a category applies to every month, past ones included,
-   so a name that is really a different thing gets a new category and the old
-   one is archived. A category nothing refers to any more is deleted outright.
+   Renaming or moving a category applies to every month, past ones included.
+   When a plan line is renamed or moved "from this month on" instead, the
+   category is split at that month (splitCategory): earlier months keep the
+   old one, this month and later ones get a new one. A category nothing refers
+   to any more is deleted outright.
    ============================================================ */
 import type Database from 'better-sqlite3';
 import type { Category, CategoryRead, GroupKind, MergeImpact } from '../../shared/types';
@@ -95,6 +97,91 @@ export function assertNameFree(
   }
 }
 
+/** Where a rename or a move of a plan line applies: to its category in every
+ *  month ('all'), or from the line's month on ('fromMonth'), which splits the
+ *  category when earlier months have it. */
+export type ChangeScope = 'all' | 'fromMonth';
+
+/** True when category 'id' has a plan line in a month before 'monthId'. */
+export function hasEarlierLine(db: Database.Database, id: number, monthId: number): boolean {
+  const row = db
+    .prepare(
+      `SELECT EXISTS (
+         SELECT 1 FROM budget_items it JOIN budget_months m ON m.id = it.budget_month_id
+          WHERE it.category_id = ? AND m.month < (SELECT month FROM budget_months WHERE id = ?)
+       ) AS n`
+    )
+    .get(id, monthId) as { n: number };
+  return row.n === 1;
+}
+
+/**
+ * Splits category 'id' at month 'monthId'. Months before it keep the category
+ * and its name; this month and every later one move to a new category with
+ * 'change.name' and/or in group 'change.groupId' (each defaulting to the old
+ * one's). Moving with them: their plan lines (and so their entries, which hang
+ * off the lines) and the upload rows categorised as 'id' in batches of those
+ * months, so the classifier learns the old category from the earlier months
+ * and the new one from the rest. The new category takes the old one's default
+ * account and is active; in the same group it sorts just after the old one,
+ * in another group at the end.
+ *
+ * A name any category in the target group already has (the old one included)
+ * is refused, as a rename or a move is: the two are really one, and merging
+ * is its own step. Plan lines keep their sort_order: a caller moving to
+ * another group re-places them. Returns the new category's id.
+ */
+export function splitCategory(
+  db: Database.Database,
+  id: number,
+  monthId: number,
+  change: { name?: string; groupId?: number }
+): number {
+  const tx = db.transaction((): number => {
+    const old = getCategory(db, id);
+    if (!old) throw new Error('That item is no longer in your budget, so nothing was changed.');
+    const month = db.prepare(`SELECT month FROM budget_months WHERE id = ?`).get(monthId) as
+      | { month: string }
+      | undefined;
+    if (!month) throw new Error('That month is no longer in your budget, so nothing was changed.');
+    const groupId = change.groupId ?? old.group_id;
+    const name = change.name ?? old.name;
+    assertNameFree(db, groupId, name, -1);
+
+    let sort: number;
+    if (groupId === old.group_id) {
+      db.prepare(
+        `UPDATE categories SET sort_order = sort_order + 1 WHERE group_id = ? AND sort_order > ?`
+      ).run(groupId, old.sort_order);
+      sort = old.sort_order + 1;
+    } else {
+      sort = nextCategorySort(db, groupId);
+    }
+    const fresh = insertCategory(db, {
+      group_id: groupId,
+      name,
+      bank_account_id: old.bank_account_id,
+      sort_order: sort,
+    });
+
+    db.prepare(
+      `UPDATE budget_items SET category_id = @fresh
+        WHERE category_id = @id
+          AND budget_month_id IN (SELECT id FROM budget_months WHERE month >= @month)`
+    ).run({ fresh, id, month: month.month });
+    db.prepare(
+      `UPDATE import_rows SET category_id = @fresh
+        WHERE category_id = @id
+          AND file_id IN (SELECT f.id FROM import_files f
+                            JOIN import_batches b ON b.id = f.batch_id
+                            JOIN budget_months m ON m.id = b.budget_month_id
+                           WHERE m.month >= @month)`
+    ).run({ fresh, id, month: month.month });
+    return fresh;
+  });
+  return tx();
+}
+
 /** Deletes the category when no plan line refers to it any more, and then its
  *  group if that left the group with no category at all. */
 export function pruneCategory(db: Database.Database, id: number): void {
@@ -110,16 +197,18 @@ export function pruneCategory(db: Database.Database, id: number): void {
 }
 
 /**
- * Deletes a group that has no category left. Called when a group is emptied
- * (its last category pruned, moved out or merged away): an empty active group
- * would otherwise show in every month. A group just created is empty too, and
- * is left alone because nothing calls this for it.
+ * Deletes a group nothing refers to: no category, and no month that has
+ * adopted it. Called when a group is emptied (its last category pruned, moved
+ * out or merged away) or un-adopted. A group a month still shows stays, empty:
+ * the month adopted the group, not only its lines.
  */
 export function pruneGroup(db: Database.Database, groupId: number): void {
   db.prepare(
     `DELETE FROM budget_groups
-      WHERE id = ? AND NOT EXISTS (SELECT 1 FROM categories WHERE group_id = ?)`
-  ).run(groupId, groupId);
+      WHERE id = @id
+        AND NOT EXISTS (SELECT 1 FROM categories WHERE group_id = @id)
+        AND NOT EXISTS (SELECT 1 FROM budget_month_groups WHERE group_id = @id)`
+  ).run({ id: groupId });
 }
 
 /**

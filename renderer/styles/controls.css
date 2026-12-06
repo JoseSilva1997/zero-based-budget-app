@@ -6,7 +6,7 @@
 /* Buttons. The resting border is --rule-strong, not --rule: a secondary
    button's fill is only 1.17:1 against the page background, so the border is
    the whole of what says "this is a control", and 1.4.11 asks 3:1 of it.
-   Hover then moves to an accent-tinted edge, matching .wallet-btn. */
+   Hover brightens the edge toward the ink, matching .wallet-btn. */
 .btn {
   display: inline-flex; align-items: center; gap: 7px; justify-content: center;
   padding: 9px 15px; border-radius: var(--radius-sm); font-size: var(--text-13); font-weight: 500;
@@ -14,13 +14,15 @@
   box-shadow: var(--shadow-sm);
   transition: color .14s, background-color .14s, border-color .14s, box-shadow .14s, transform .14s;
 }
-.btn:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--rule-strong)); transform: translateY(-1px); box-shadow: var(--shadow-md); }
+.btn:hover { border-color: var(--edge-hover); transform: translateY(-1px); box-shadow: var(--shadow-md); }
 .btn:active { transform: translateY(0); }
 /* Flat, not a gradient: a gradient's light end drops the label under AA in a
-   quarter of the theme/accent pairs. Depth comes from the inset highlight and
-   the accent glow, and hover brightens the glow rather than the fill. */
-.btn-primary { background: var(--accent-btn); color: var(--on-accent); border-color: transparent; box-shadow: var(--glow-sm), inset 0 1px 0 color-mix(in srgb, #fff 18%, transparent); font-weight: 600; }
-.btn-primary:hover { box-shadow: var(--glow-md), inset 0 1px 0 color-mix(in srgb, #fff 26%, transparent); }
+   quarter of the theme/accent pairs. No glow either: the fill is the whole of
+   what makes it primary, and a halo of violet under it is the accent spent
+   twice. Depth is the ordinary shadow plus a faint top highlight; hover lifts
+   the fill a step toward the plain accent. */
+.btn-primary { background: var(--accent-btn); color: var(--on-accent); border-color: transparent; box-shadow: var(--shadow-sm), inset 0 1px 0 color-mix(in srgb, #fff 12%, transparent); font-weight: 600; }
+.btn-primary:hover { background: color-mix(in srgb, var(--accent) 35%, var(--accent-btn)); border-color: transparent; box-shadow: var(--shadow-md), inset 0 1px 0 color-mix(in srgb, #fff 16%, transparent); }
 .btn-ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--ink-2); }
 .btn-ghost:hover { background: var(--well); box-shadow: none; color: var(--ink); }
 /* A .btn-ghost that rests a rung quieter than the class's own --ink-2: the
@@ -35,8 +37,23 @@
 .btn-sm { padding: 6px 10px; font-size: var(--text-12); }
 .btn-danger { color: var(--breach-ink); }
 .btn-danger:hover { background: var(--breach-soft); border-color: transparent; }
+/* Spinner(): a ring in the ink of the button it sits in, a quarter of it at
+   full strength. 12px, level with a .btn-sm's 12px label. Reduced motion
+   (motion.css) stops it as a still ring with one bright arc. */
+.spinner {
+  display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, currentColor 28%, transparent); border-top-color: currentColor;
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+/* A busy button keeps its size: its label (in a .btn-label) stays in the box
+   but hidden, and the spinner sits centred over it. The button carries an
+   aria-label, since hidden text drops out of its accessible name. */
+.btn[aria-busy="true"] { position: relative; cursor: progress; }
+.btn[aria-busy="true"] > .btn-label { visibility: hidden; }
+.btn[aria-busy="true"] > .spinner { position: absolute; inset: 0; margin: auto; }
 .icon-btn {
-  width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+  width: 30px; height: 30px; padding: 0; border-radius: 8px; display: grid; place-items: center;
   border: 1px solid transparent; background: transparent; color: var(--muted);
   transition: background-color .14s, color .14s, border-color .14s;
 }
@@ -56,12 +73,17 @@
    all of which are dark. The hover selectors are spelled out because
    .tinput:hover sets `background` as a shorthand and would otherwise wipe the
    chevron off.
+   The 26px chevron gutter is set at rest only, in its own rule. The hover
+   selectors weigh (0,2,1), so a gutter restated there beat every narrower one
+   a screen sets (.account-select, .hist-cmp-sel) and a select sized to its
+   value grew 18px wider under the mouse. Nothing on hover touches padding, so
+   the resting value holds.
    The funding-account chip's select is excluded on purpose: it is stretched
    invisible across the chip and has to stay that way. */
+select.btn, select.tinput, select.sel { padding-right: 26px; }
 select.btn, select.tinput, select.sel,
 select.btn:hover, select.tinput:hover, select.sel:hover {
   -webkit-appearance: none; appearance: none;
-  padding-right: 26px;
   background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%2394949f' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 7px center;
@@ -111,10 +133,10 @@ select.btn optgroup, select.tinput optgroup, select.sel optgroup {
 .section-head { display: flex; align-items: center; justify-content: space-between; margin: 30px 2px 14px; }
 .section-head h2 { font-size: var(--text-13); text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); font-weight: 600; margin: 0; }
 
-/* A panel that cannot clip its children. Quick entry is the one of these: its
+/* A panel that cannot clip its children. Add spend is the one of these: its
    suggestion list hangs off the name field and past the card's bottom edge, so
    the card keeps overflow: visible and the blocks inside it have to respect its
-   corners themselves. Whichever block ends up last - "Just logged", the "goes
+   corners themselves. Whichever block ends up last - "Recently added", the "goes
    under" strip, or the field row when neither is showing - carries the bottom
    curve, so a --board fill stops following the card's square content box out
    past its rounded border. Radius only, no clipping: the field row holds the
@@ -171,30 +193,38 @@ select.btn optgroup, select.tinput optgroup, select.sel optgroup {
    Declared before the :hover/:focus rules below so those still win while the
    field is engaged - the tray only owns the resting look. */
 .minput.tray, .tinput.tray { background: var(--well); border-color: var(--rule-faint); }
-/* The day-of-month field. A .minput that is not a money column: it holds one or
-   two digits, so it is sized to its content and centred rather than stretched
-   to the column and right-aligned, and it sits a rung quieter than the amount
-   beside it. */
+/* An entry's date field. A .minput that is not a money column: it holds the day
+   alone, or the day and month ("30 Oct") for a date in the month before, so
+   it is sized to that rather than stretched to the column and right-aligned,
+   centred, and it sits a rung quieter than the amount beside it. One width
+   for both, so the names beside a tray of entries stay in line. */
 .minput.day {
-  width: 44px; height: 26px; flex: none;
+  width: 58px; height: 26px; flex: none;
   padding: 0 var(--space-1); text-align: center;
   font-size: var(--text-12); color: var(--ink-2);
 }
 .minput:hover { background: var(--well); border-color: var(--rule); }
-.minput:focus { outline: none; background: var(--raised); border-color: var(--accent); box-shadow: var(--ring); }
+.minput:focus { outline: none; background: var(--well); border-color: var(--focus); box-shadow: var(--ring); }
 /* A money field holding a value the parser refused. Declared AFTER :focus on
    purpose: the two have equal specificity, and the refusal has to survive the
    field still being focused - which it always is, because a refused commit
-   keeps the field open. The ring goes with the accent border, since a red edge
-   plus a violet halo reads as two states at once. */
+   keeps the field open. The ring goes with the focus border, since a red edge
+   plus a second ring reads as two states at once. */
 .minput.is-invalid { border-color: var(--breach); box-shadow: none; }
 .tinput {
   border: 1px solid transparent; background: transparent; color: var(--ink);
   border-radius: 8px; padding: 5px 8px; font-size: var(--text-14); width: 100%; font-weight: 500;
   transition: background-color .12s, border-color .12s, box-shadow .12s;
 }
+.autosize { display: inline-grid; min-width: 0; max-width: 100%; }
+/* The ghost sets the cell's width from the text; the field fills it without
+   adding a width of its own, so the cell can also shrink below the text. Cut
+   short, the field ends in an ellipsis rather than a letter sliced through;
+   focused, it scrolls its full text as any field does. */
+.autosize > .autosize-ghost { grid-area: 1 / 1; visibility: hidden; white-space: pre; overflow: hidden; width: auto; height: 0; }
+.autosize > input { grid-area: 1 / 1; width: 0; min-width: 100%; text-overflow: ellipsis; }
 .tinput:hover { background: var(--well); border-color: var(--rule); }
-.tinput:focus { outline: none; background: var(--raised); border-color: var(--accent); box-shadow: var(--ring); }
+.tinput:focus { outline: none; background: var(--well); border-color: var(--focus); box-shadow: var(--ring); }
 
 /* The positioning context a money field's chip hangs off. It is the field's own
    wrapper rather than the row, so the chip tracks the field it belongs to even
@@ -236,17 +266,15 @@ select.btn optgroup, select.tinput optgroup, select.sel optgroup {
 /* Mini progress bar (an item's actual against its allocation). The track clips,
    so the fill can be a full-width box scaled down rather than a narrow one -
    see the scaleX note in MiniBar. */
-.mini-bar { height: 5px; border-radius: var(--radius-pill); background: var(--well); overflow: hidden; width: 100%; }
+/* The track is a hairline grade rather than --well: a bar sits on cards,
+   on the group header band and inside wells, and --well vanishes on two of
+   those three. */
+.mini-bar { height: 5px; border-radius: var(--radius-pill); background: var(--rule-faint); overflow: hidden; width: 100%; }
 .mini-bar-fill {
   height: 100%; width: 100%; transform-origin: left;
   background: var(--accent); transition: transform .3s ease;
 }
-/* The hatch is why this is a class and not just a colour swap: it means colour
-   is never the only signal that a bar is over. See the comment in MiniBar for
-   the whole of that argument. */
-.mini-bar-fill.is-over {
-  background: repeating-linear-gradient(-45deg, var(--breach) 0 2px, color-mix(in srgb, var(--breach) 45%, var(--well)) 2px 4px);
-}
+.mini-bar-fill.is-over { background: var(--breach-fill); }
 
 /* A dialog's button row: right-aligned, because the confirming action belongs
    under the reader's thumb at the end of the sentence they just read. */
@@ -445,3 +473,13 @@ kbd {
   border: 1px solid var(--rule-strong); border-bottom-width: 2px;
   white-space: nowrap;
 }
+
+/* A date picked from a calendar (renderer/ui/datepick.jsx DatePick): a small
+   button that shows the date as "28 Nov", in figures that keep one width,
+   with the native date field unseen under it so the calendar opens from
+   there. Out of range, it takes the field's error edge (DESIGN.md, Inputs). */
+.date-pick { position: relative; display: inline-flex; }
+.btn.date-pick-btn { min-width: 68px; font-size: var(--text-13); font-variant-numeric: tabular-nums; color: var(--ink); }
+.btn.date-pick-btn.is-invalid { border-color: var(--breach); }
+.btn.date-pick-btn:disabled { pointer-events: none; }
+.date-pick-input { position: absolute; inset: 0; width: 100%; opacity: 0; pointer-events: none; color-scheme: dark; }

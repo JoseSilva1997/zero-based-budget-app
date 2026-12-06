@@ -22,11 +22,13 @@ import type {
   EntrySuggestion,
   IncomeRead,
   GroupRead,
+  GroupOption,
   ItemRead,
   CategoryRead,
   MergeImpact,
   Bank,
   BankPreset,
+  ImportAccountGuess,
   ImportAddOutcome,
   ImportAddedFile,
   ImportConfirmResult,
@@ -47,6 +49,7 @@ import type {
   RestorePreview,
   UpdateStatus,
   ShortcutDoc,
+  BankSyncStatus,
 } from '../shared/types';
 
 type Ok = { ok: true };
@@ -96,14 +99,22 @@ const api = {
   incomeRemove: (id: number) => invoke<Ok>('income:remove', { id }),
 
   /* ---------- groups ---------- */
+  /* A month adopts the group by that name, or a new one; groupsUnadopted is
+     every other global group, for the Add group field to offer. */
   groupAdd: (monthId: number, name?: string) => invoke<GroupRead>('group:add', { monthId, name }),
+  groupsUnadopted: (monthId: number) => invoke<GroupOption[]>('group:unadopted', { monthId }),
   groupUpdate: (
     id: number,
-    patch: { name?: string; collapsed?: boolean; isSavings?: boolean; kind?: GroupKind }
+    patch: { name?: string; collapsed?: boolean; isSavings?: boolean; kind?: GroupKind; icon?: string | null; iconColor?: string | null }
   ) => invoke<Ok>('group:update', { id, patch }),
   groupDelete: (id: number, monthId: number) => invoke<Ok>('group:delete', { id, monthId }),
   groupReorder: (monthId: number, id: number, targetId: number, after: boolean) =>
     invoke<Ok>('group:reorder', { monthId, id, targetId, after }),
+  groupSwap: (monthId: number, id: number, targetId: number) =>
+    invoke<Ok>('group:swap', { monthId, id, targetId }),
+  /* Into column 0 (left) or 1 (right), before 'beforeId', or at its end on null. */
+  groupMove: (monthId: number, id: number, column: number, beforeId: number | null) =>
+    invoke<Ok>('group:move', { monthId, id, column, beforeId }),
 
   /* ---------- items ---------- */
   itemAdd: (
@@ -113,13 +124,14 @@ const api = {
   ) => invoke<ItemRead>('item:add', { monthId, groupId, ...fields }),
   itemUpdate: (
     id: number,
-    patch: { name?: string; allocated?: number; account?: number | null }
+    patch: { name?: string; allocated?: number; account?: number | null; scope?: 'all' | 'fromMonth' }
   ) => invoke<Ok>('item:update', { id, patch }),
   itemDelete: (id: number) => invoke<Ok>('item:delete', { id }),
   itemReorder: (groupId: number, id: number, targetId: number) =>
     invoke<Ok>('item:reorder', { groupId, id, targetId }),
-  itemMove: (id: number, toGroupId: number, targetId: number | null) =>
-    invoke<Ok>('item:move', { id, toGroupId, targetId }),
+  /* 'scope' as for a rename: 'fromMonth' leaves earlier months in the old group. */
+  itemMove: (id: number, toGroupId: number, targetId: number | null, scope?: 'all' | 'fromMonth') =>
+    invoke<Ok>('item:move', { id, toGroupId, targetId, scope }),
 
   /* ---------- categories ----------
      What an item is FOR, the same in every month. Merging is previewed first
@@ -153,6 +165,7 @@ const api = {
     }
     return { status: 'added', file: unwrap(res) };
   },
+  importGuessAccount: (text: string) => invoke<ImportAccountGuess>('import:guessAccount', { text }),
   importRemoveFile: (fileId: number) => invoke<Ok>('import:removeFile', { fileId }),
   importUpdateRow: (rowId: number, patch: ImportRowPatch) =>
     invoke<Ok>('import:updateRow', { rowId, patch }),
@@ -162,6 +175,18 @@ const api = {
   importDiscard: (batchId: number) => invoke<Ok>('import:discard', { batchId }),
   importHistory: (monthId: number) => invoke<ImportHistoryRow[]>('import:history', { monthId }),
   importUndo: (batchId: number) => invoke<Ok>('import:undo', { batchId }),
+
+  /* ---------- bank connection (main/ipc/bankSync.ts) ---------- */
+  bankSyncStatus: () => invoke<BankSyncStatus>('bank-sync:status'),
+  bankSyncSaveKey: (apiKey: string) => invoke<BankSyncStatus>('bank-sync:saveKey', { apiKey }),
+  bankSyncRefresh: () => invoke<BankSyncStatus>('bank-sync:refresh'),
+  bankSyncLink: (key: string, accountId: number | null) =>
+    invoke<BankSyncStatus>('bank-sync:link', { key, accountId }),
+  bankSyncRename: (key: string, name: string) =>
+    invoke<BankSyncStatus>('bank-sync:rename', { key, name }),
+  bankSyncForget: () => invoke<BankSyncStatus>('bank-sync:forget'),
+  bankSyncFetch: (monthId: number, accountId: number, from?: string | null, to?: string | null, keys?: string[] | null) =>
+    invoke<ImportAddedFile>('bank-sync:fetch', { monthId, accountId, from: from ?? null, to: to ?? null, keys: keys ?? null }),
 
   /* ---------- banks ---------- */
   banks: () => invoke<Bank[]>('bank:list'),
@@ -186,6 +211,8 @@ const api = {
     invoke<{ id: number; month: string }>('month:create', opts),
   monthDelete: (id: number) => invoke<MonthDeleteResult>('month:delete', { id }),
   monthSetActive: (month: string) => invoke<Ok>('month:setActive', { month }),
+  monthSetPeriod: (id: number, patch: { from?: string | null; to?: string | null }) =>
+    invoke<Ok>('month:setPeriod', { id, ...patch }),
 
   /* ---------- members ---------- */
   memberAdd: (fields: { name?: string; color?: string }) =>

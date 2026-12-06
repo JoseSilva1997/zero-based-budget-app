@@ -4,7 +4,9 @@
    1. The automatic-backup setting now that 'daily' is gone: a stored 'daily'
       (from an install that picked it, or carried in by restoring an old
       backup) must keep backing up on close rather than silently stop, and
-      settings:update must refuse it.
+      settings:update must refuse it. The same for the currency symbol: only
+      $, £ and € are offered, a stored retired one (¥, ₹, C$, A$) reads as $,
+      and settings:update refuses any other.
    2. The backup taken before migrating an existing database: a restorable
       copy, listed with the others.
    3. The cloud backup folder, against temp folders standing in for a synced
@@ -68,21 +70,26 @@ app.whenReady().then(async () => {
     /* ---- bootstrap hands the renderer the normalised value ---- */
     meta.setMeta(db, 'autoBackup', 'daily');
     eq(loadBootstrap(db).settings.autoBackup, 'onclose', 'bootstrap normalises daily');
+
+    /* ---- currency: only $, £ and € are offered; a retired symbol reads as $ ---- */
+    eq(loadBootstrap(db).settings.currency, '$', 'unset currency reads as $');
+    for (const [stored, want] of [
+      ['$', '$'],
+      ['£', '£'],
+      ['€', '€'],
+      ['¥', '$'], // retired options fall back to the default
+      ['₹', '$'],
+      ['C$', '$'],
+      ['A$', '$'],
+      ['zz', '$'],
+    ]) {
+      meta.setMeta(db, 'currency', stored);
+      eq(loadBootstrap(db).settings.currency, want, `stored currency '${stored}'`);
+    }
     db.close();
 
-    /* ---- settings:update refuses anything but off / onclose ---- */
-    // Captured rather than registered, the same way updater-electron.cjs does
-    // it. The refusal happens before the handler touches the database, so no
-    // live DB is needed here.
-    const handlers = new Map();
-    ipcMain.handle = (channel, fn) => handlers.set(channel, fn);
-    b('main', 'ipc', 'settings.js').registerSettingsIpc();
-    const update = handlers.get('settings:update');
-    const res = await update({}, { patch: { autoBackup: 'daily' } });
-    eq(typeof res.error, 'string', 'daily is refused');
-    eq(res.error.includes('daily'), true, 'refusal names the value');
-
     preMigrationBackupChecks(b, sandbox);
+    await settingsUpdateChecks(b);
     newerBackupChecks(b, sandbox);
     await cloudFolderChecks(b, sandbox);
     await cloudServiceChecks(b, sandbox);
@@ -98,6 +105,43 @@ app.whenReady().then(async () => {
     app.exit(code);
   }
 });
+
+/* ---- settings:update refuses an unknown backup mode or currency symbol ---- */
+// Runs against the sandboxed live database preMigrationBackupChecks left
+// behind, so a refusal is told apart from a write: every refusal must carry
+// its own message, and must leave app_meta exactly as it was.
+async function settingsUpdateChecks(b) {
+  // Captured rather than registered, the same way updater-electron.cjs does it.
+  const handlers = new Map();
+  ipcMain.handle = (channel, fn) => handlers.set(channel, fn);
+  b('main', 'ipc', 'settings.js').registerSettingsIpc();
+  const update = handlers.get('settings:update');
+  const dbm = b('main', 'db.js');
+  const meta = b('database', 'repositories', 'meta.js');
+  const db = dbm.getDb();
+  const read = (k) => meta.getMeta(db, k);
+
+  const daily = await update({}, { patch: { autoBackup: 'daily' } });
+  eq(String(daily.error).startsWith('Unknown automatic backup setting'), true, `daily is refused (${daily.error})`);
+  eq(daily.error.includes('daily'), true, 'refusal names the value');
+
+  // The three offered symbols are accepted and stored.
+  for (const sym of ['$', '£', '€']) {
+    const ok = await update({}, { patch: { currency: sym } });
+    eq(ok.error, undefined, `${sym} is accepted`);
+    eq(read('currency'), sym, `${sym} is stored`);
+  }
+
+  meta.setMeta(db, 'theme', 'before');
+  for (const sym of ['¥', 'C$']) {
+    const res = await update({}, { patch: { currency: sym, theme: 'after' } });
+    eq(String(res.error).startsWith('Unknown currency symbol'), true, `${sym} is refused (${res.error})`);
+    eq(res.error.includes(sym), true, `the refusal names ${sym}`);
+    eq(read('currency'), '€', `${sym} leaves the stored currency alone`);
+    eq(read('theme'), 'before', `a patch with ${sym} writes nothing else either`);
+  }
+  dbm.closeDb();
+}
 
 /** A small real House Budget database, the thing every backup is a copy of. */
 function makeDb(b, file) {

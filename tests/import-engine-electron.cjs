@@ -202,10 +202,22 @@ app.whenReady().then(() => {
       eq(keys(assessRow(facts(busy))), ['transfer'], 'a transfer shows only its own chip');
       eq(keys(assessRow(facts({ ...busy, direction: 'credit', descriptorClean: 'ALEX EXAMPLE' }))), ['transfer'], 'and so does a transfer in');
 
+      // A month takes dates anywhere in the month before as well as its own:
+      // its budget is made on the last Friday of that month.
+      for (const on of ['2026-08-01', '2026-08-30', '2026-08-31', '2026-09-01', '2026-09-30']) {
+        const r = assessRow(facts({ spentOn: on }));
+        eq([keys(r), r.included], [['ok'], true], `${on} is in September's month`);
+      }
+      eq(keys(assessRow(facts({ monthKey: '2027-01', spentOn: '2026-12-15' }))), ['ok'], "December is in January's month, across the year");
+      eq(keys(assessRow(facts({ monthKey: '2027-01', spentOn: '2026-11-30' }))), ['out_of_month'], "but November is not");
+      eq(keys(assessRow(facts({ spentOn: '2026-07-31' }))), ['out_of_month'], 'two months back is outside the month');
+      eq(keys(assessRow(facts({ spentOn: '2026-10-01' }))), ['out_of_month'], 'and so is the month after');
+      eq(keys(assessRow(facts({ direction: 'credit', descriptorClean: 'HM ONLINE', refundTarget: 'same_month', spentOn: '2026-08-20' }))), ['refund'], 'money in from the month before is in the month too');
+
       // Out of month and duplicates warn and start unticked; a tick overrides.
-      const early = assessRow(facts({ spentOn: '2026-08-30' }));
+      const early = assessRow(facts({ spentOn: '2026-07-30' }));
       eq([keys(early), early.included], [['out_of_month'], false], 'outside the month is a warning');
-      eq(assessRow(facts({ spentOn: '2026-08-30', ...stored({ included: 1 }) })).included, true, 'that you can tick through');
+      eq(assessRow(facts({ spentOn: '2026-07-30', ...stored({ included: 1 }) })).included, true, 'that you can tick through');
       const dup = assessRow(facts({ duplicates: 2 }));
       eq([keys(dup), dup.labels[0].text, dup.included], [['possible_duplicate'], 'Possible duplicate', false], 'a possible duplicate starts unticked');
 
@@ -234,7 +246,7 @@ app.whenReady().then(() => {
       eq(teaches({ prediction: null, ...stored({ categoryId: GROC, included: 0 }) }), true, 'whatever the row started as');
       eq(teaches(stored({ categoryId: 12, included: 0 })), true, 'including a corrected guess');
       eq(teaches({ duplicates: 1, ...stored({ categoryId: GROC }) }), true, 'a possible duplicate left unticked teaches');
-      eq(teaches({ spentOn: '2026-08-30', ...stored({ categoryId: GROC }) }), true, 'and so does a row outside the month');
+      eq(teaches({ spentOn: '2026-07-30', ...stored({ categoryId: GROC }) }), true, 'and so does a row outside the month');
       eq(teaches(stored({ categoryId: GROC })), false, 'a ticked row is imported, not only taught');
       eq(teaches(stored({ included: 0 })), false, 'an unticked guess you never chose does not teach');
       eq(teaches({ prediction: null, ...stored({ included: 0 }) }), false, 'nor does a row with no category');
@@ -300,6 +312,34 @@ app.whenReady().then(() => {
         purchase(1, '2026-10-11', 9000, 'HM HOME'),
         { ...purchase(2, '2026-10-01', 9000, 'Shirts'), names: ['Shirts', 'H&M HENNES'] },
       ])), [2, 1], 'the closer name wins over the more recent; any of its names will do');
+    }
+
+    /* ---- which account a statement is for: the guess at Review ---- */
+    {
+      const { guessStatementAccount } = imp('pipeline.js');
+      const natwest = (number) => [
+        'Date,Type,Description,Value,Balance,Account Name,Account Number',
+        `29 Sep 2026,POS,"4321 28SEP26 CD , DELI AB1 , SPRINGFIELD GB",-2.50,850.50,Example,${number}`,
+      ].join('\n');
+      const monzo = [
+        'ID,Created,Title,Subtitle,Amount,Currency,Categories',
+        'tx_0000ZZZZ1111111111111111,"28/10/26, 09:08",Example Rail,,-9.75,GBP,transport',
+      ].join('\n');
+      const acc = (id, preset, account_identifier = null) => ({ id, preset, account_identifier });
+      const household = [
+        acc(1, 'natwest', '600000-11112222'),
+        acc(2, 'natwest', '600000-33334444'),
+        acc(3, 'monzo'),
+        acc(4, null),
+      ];
+      eq(guessStatementAccount(natwest('600000-33334444'), household), 2, 'the account whose bank reads the file and whose number it names');
+      eq(guessStatementAccount(natwest('600000-99990000'), household), null, 'a number no account has recorded is no guess');
+      eq(guessStatementAccount(natwest('600000-11112222'), [acc(1, 'natwest'), acc(2, 'natwest')]), null, 'nor is a number when no account has recorded one yet');
+      eq(guessStatementAccount(monzo, household), 3, 'a file that names no account: the one account on that format');
+      eq(guessStatementAccount(monzo, [...household, acc(5, 'monzo')]), null, 'two accounts on that format is no guess');
+      eq(guessStatementAccount(natwest('600000-33334444'), [acc(1, 'lloyds'), acc(2, null)]), null, 'no account on the format is no guess');
+      eq(guessStatementAccount('Some,Other,Header\n1,2,3', household), null, 'a header no preset reads is no guess');
+      eq(guessStatementAccount('', household), null, 'nor is an empty file');
     }
 
     console.log('IMPORT_ENGINE_OK');

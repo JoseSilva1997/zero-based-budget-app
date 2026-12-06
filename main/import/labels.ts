@@ -127,6 +127,20 @@ export interface RowAssessment {
 
 const label = (key: LabelKey): Label => ({ key, ...LABELS[key] });
 
+/** The month before a 'YYYY-MM' month, across the year. */
+function prevMonthKey(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+}
+
+/** Whether a 'YYYY-MM-DD' date belongs to a budget month. A month's budget is
+ *  made on the last Friday of the month before, so it takes any date in that
+ *  month as well as its own: November takes 1 October to 30 November. */
+export function inBudgetMonth(spentOn: string, monthKey: string): boolean {
+  const ym = spentOn.slice(0, 7);
+  return ym === monthKey || ym === prevMonthKey(monthKey);
+}
+
 export function assessRow(f: RowFacts): RowAssessment {
   const s = f.stored;
   const p = f.prediction && f.prediction.confidence >= LOW_CONFIDENCE ? f.prediction : null;
@@ -154,7 +168,7 @@ export function assessRow(f: RowFacts): RowAssessment {
     labels.push(label('not_in_month'));
   }
   if (f.duplicates > 0) labels.push(label('possible_duplicate'));
-  if (f.spentOn && f.spentOn.slice(0, 7) !== f.monthKey) labels.push(label('out_of_month'));
+  if (f.spentOn && !inBudgetMonth(f.spentOn, f.monthKey)) labels.push(label('out_of_month'));
 
   const blocked = labels.some((l) => l.severity === 'block');
   // No category, no tick: the rule 'uncategorised' carries, whatever its chip.
@@ -193,7 +207,7 @@ function assessMoneyIn(f: RowFacts, name: string): RowAssessment {
     labels.push(label('credit'));
     writesAs = 'money_back';
   }
-  if (f.spentOn && f.spentOn.slice(0, 7) !== f.monthKey) labels.push(label('out_of_month'));
+  if (f.spentOn && !inBudgetMonth(f.spentOn, f.monthKey)) labels.push(label('out_of_month'));
   const importable = writesAs !== null;
   const byDefault = labels.every((l) => l.key === 'refund' || l.key === 'money_back');
   const included = importable && (s.included === null ? byDefault : s.included === 1);

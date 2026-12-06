@@ -27,7 +27,7 @@ app.disableHardwareAcceleration();
 
 const root = path.join(__dirname, '..');
 const REPORT = process.argv.includes('--report');
-const THEMES = ['obsidian'];
+const THEMES = ['slate'];
 
 // [label, foreground token, background token, minimum ratio]
 //
@@ -41,6 +41,11 @@ const CHECKS = [
   ['muted on raised',  '--muted',  '--raised', 4.5],
   ['ink-2 on raised',  '--ink-2',  '--raised', 4.5],
   ['ink on raised',    '--ink',    '--raised', 4.5],
+  // --well is lighter than --raised in slate (an inset is a lighter recess
+  // you type into), so it is the tightest surface text lands on: the two
+  // quietest inks are held to AA there too.
+  ['faint on well',    '--faint',  '--well',   4.5],
+  ['muted on well',    '--muted',  '--well',   4.5],
   // --on-ink is the foreground for anything FILLED with --ink, so the pair is
   // read in the reverse direction from the rest of the ramp.
   ['on-ink on ink',    '--on-ink', '--ink',    4.5],
@@ -48,9 +53,11 @@ const CHECKS = [
   // WCAG 1.4.11 binds it at 3:1. --rule and --rule-faint are decorative, and
   // these two are regression guards rather than floors: they exist because
   // both were once left at 1.03-1.38:1, which is invisible rather than subtle.
+  // Slate draws them quieter than obsidian did (1.86 and 1.52); the guards
+  // are those values rounded down.
   ['rule-strong on raised', '--rule-strong', '--raised', 3.0],
-  ['rule on raised',        '--rule',        '--raised', 2.0],
-  ['rule-faint on raised',  '--rule-faint',  '--raised', 1.7],
+  ['rule on raised',        '--rule',        '--raised', 1.8],
+  ['rule-faint on raised',  '--rule-faint',  '--raised', 1.5],
   ['breach on board',    '--breach',    '--board', 3.0],
   ['breach-ink on breach-soft', '--breach-ink', '--breach-soft', 4.5],
   // Lantern Amber, the one warning hue, which exists only for the upload
@@ -61,20 +68,22 @@ const CHECKS = [
   // outline against Ember's fill) plus the words, not luminance - the two sit
   // at similar lightness by design - so there is no ratio to guard there.
   ['caution on raised', '--caution', '--raised', 4.5],
-  // Ledger Green, the money-in label chips' hue (the second Label Chip
-  // Exception): an outlined caption like the amber one, held to AA body text.
+  // Ledger Green, the app's one green: the money-in label chips, the Total
+  // Income figure and the savings button. Text, so held to AA body text.
   ['money-in on raised', '--money-in', '--raised', 4.5],
   // The primary button. --accent-btn exists precisely so this clears AA when
   // the raw --accent cannot carry --on-accent; a theme that skips the override
   // when it needed one fails here.
   ['on-accent on accent-btn', '--on-accent', '--accent-btn', 4.5],
-  // The focus ring's solid 2px core, on the lightest surface it can land on.
-  // WCAG 2.4.11 wants 3:1 for the indicator itself.
-  ['accent ring on raised', '--accent', '--raised', 3.0],
+  // The focus indicator, on every surface it can land on. --well is the
+  // lightest of them in slate. WCAG 2.4.11 wants 3:1 for the indicator itself.
+  ['focus on well',   '--focus', '--well',   3.0],
+  ['focus on raised', '--focus', '--raised', 3.0],
+  ['focus on board',  '--focus', '--board',  3.0],
   // The month bar's two internal boundaries: how far the plan extends against
   // the bare track, and where the spending ends against the plan. --bar-plan
   // is translucent, so both are measured as it actually lands - composited
-  // over the --well it always sits on; see resolve() below.
+  // over the --board the track is filled with; see resolve() below.
   //
   // These are regression guards, NOT 1.4.11 floors, and they are the one pair
   // in this list that could not be floors. The solid accent is 5.10:1 against
@@ -84,17 +93,18 @@ const CHECKS = [
   // catch is the plan drifting back toward either end - to 1.21:1 against the
   // track, which is invisible rather than quiet, or to 1.62:1 against the
   // spend, which is one violet slab in two weights.
-  ['bar plan on track',   ['--bar-plan', '--well'], '--well', 1.9],
-  ['spend on bar plan',   '--accent', ['--bar-plan', '--well'], 2.4],
+  ['bar plan on track',   ['--bar-plan', '--board'], '--board', 1.9],
+  ['spend on bar plan',   '--accent', ['--bar-plan', '--board'], 2.4],
   // The track's own outline, which now runs unbroken around the whole bar
   // (.bar-track::after in app.css) rather than only where the track is bare.
   // It was --rule-strong at a 3:1 floor while it was the only thing saying
   // how much room was left; the fills carry their own extent now, so this
   // stepped down to --rule and this became a guard rather than a floor.
-  // --well and --board are within a percent of each other in obsidian, which
-  // is exactly why an unoutlined empty track would read as no track, so the
-  // guard is here to stop the line dimming toward nothing.
-  ['bar track edge on board', '--rule', '--board', 2.4],
+  // The track is filled with --board itself, which is exactly why an
+  // unoutlined empty track would read as no track, so the guard is here to
+  // stop the line dimming toward nothing. Slate's quieter --rule measures
+  // 1.96:1 here; the guard is that rounded down.
+  ['bar track edge on board', '--rule', '--board', 1.9],
   // The income mark's tick (see .bar-mark-tick in app.css) lands on --board,
   // outside .bar-track's clip, and is the part of the mark that has to
   // actually be seen. This is the real WCAG floor for it, unlike the rule
@@ -117,7 +127,7 @@ const CHECKS = [
   // The sidebar's own ramp. --panel is a separate surface from --board and
   // --raised (see the theme block comment in app.css), so every ink that lands
   // on it needs its own floor: the ink ramp is solved against --raised, and in
-  // obsidian --panel is lighter than --raised, which spends contrast the ramp
+  // a theme's --panel may be lighter than --raised, which spends contrast the ramp
   // was never measured to have. --muted is the tightest of the two, carrying
   // the brand subtitle and the "Household" label.
   ['ink-2 on panel', '--ink-2', '--panel', 4.5],
@@ -128,7 +138,7 @@ const CHECKS = [
   // weight-700 label and a filled icon, so 1.4.11's "information not otherwise
   // available" test does not bind this pair to 3:1. The tightest this step has
   // measured is 1.351:1; 1.3 is that rounded DOWN to one decimal place, so it
-  // holds with the margin the design actually has. Obsidian is at 1.385:1.
+  // holds with the margin the design actually has. Slate is at 1.31:1.
   ['nav-active on panel', '--nav-active', '--panel', 1.3],
 ];
 

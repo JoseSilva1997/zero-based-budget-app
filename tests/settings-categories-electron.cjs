@@ -9,7 +9,10 @@
        archived ones stay out of the way until asked for;
      - archiving and unarchiving go through the bridge and the list follows;
      - a merge states its impact BEFORE anything is written (the preview), and
-       only the confirmation performs it, after which the month is reloaded.
+       only the confirmation performs it, after which the month is reloaded;
+     - each group's heading is a disclosure that folds that group's rows away
+       (and says how many are in it), "Collapse all" folds every group and
+       turns into "Expand all", and archive and merge work the same either way.
 
    esbuild compiles the JSX (the same bundler the app ships with).
 
@@ -51,7 +54,7 @@ let cats = [
 const calls = { getMonth: 0, archived: [], previews: [], merges: [] };
 window.api = {
   bootstrap: async () => ({
-    settings: { currency: '$', theme: 'obsidian', members: [], accounts: [] },
+    settings: { currency: '$', theme: 'slate', members: [], accounts: [] },
     monthList: [{ id: 1, month: '2026-10' }],
     activeMonth: '2026-10',
   }),
@@ -84,6 +87,12 @@ const press = async (el, name) => {
   await settle();
 };
 const dialog = () => document.querySelector('[role="dialog"]');
+// A row is on screen when it has a box: a folded group's rows have none.
+const shown = (label) => { const el = byLabel(label); return !!el && el.getClientRects().length > 0; };
+// The group headings are the disclosure buttons that control a region.
+const toggles = () => [...host.querySelectorAll('button[aria-controls]')];
+const toggleFor = (g) => toggles().find((b) => b.textContent.trim().startsWith(g));
+const expanded = (g) => { const b = toggleFor(g); return b ? b.getAttribute('aria-expanded') : 'missing'; };
 
 window.__runTests = async () => {
   createRoot(host).render(createElement(StoreProvider, null, createElement(CategoriesSection)));
@@ -96,8 +105,40 @@ window.__runTests = async () => {
   check('says what archiving does', /hidden from/i.test(text()) && /history/i.test(text()), text());
   check('archived ones are put away at first', !text().includes('Rainy day'), text());
 
+  /* ---- folding the groups --------------------------------------------- */
+  check('each group heading is a button', ['Bills', 'Fun'].every((g) => toggleFor(g) && toggleFor(g).tagName === 'BUTTON'),
+    toggles().map((b) => b.outerHTML).join(' | '));
+  check('groups start expanded', expanded('Bills') === 'true' && expanded('Fun') === 'true', expanded('Bills') + ' ' + expanded('Fun'));
+  check('each heading controls its group\\'s rows', toggles().length > 0 && toggles().every((b) => {
+    const region = document.getElementById(b.getAttribute('aria-controls'));
+    return region && region.querySelector('.cat-row');
+  }));
+  check('every row is shown at first', shown('Archive Groceries') && shown('Archive Going out I (Bills)') && shown('Archive Going out I (Fun)'));
+
+  await press(toggleFor('Bills'), 'the Bills heading');
+  check('folding a group says so', expanded('Bills') === 'false', expanded('Bills'));
+  check('and hides its rows', !shown('Archive Groceries') && !shown('Archive Going out I (Bills)'));
+  check('but not the other groups\\'', shown('Archive Going out I (Fun)') && expanded('Fun') === 'true');
+  check('the folded heading counts its categories', /2 categories/.test((toggleFor('Bills') || {}).textContent), (toggleFor('Bills') || {}).textContent);
+  await press(toggleFor('Bills'), 'the Bills heading again');
+  check('unfolding says so', expanded('Bills') === 'true', expanded('Bills'));
+  check('and shows the rows again', shown('Archive Groceries') && shown('Archive Going out I (Bills)'));
+
+  await press(buttonNamed('collapse all'), 'Collapse all');
+  check('collapse all folds every group', expanded('Bills') === 'false' && expanded('Fun') === 'false');
+  check('and hides every row', !shown('Archive Groceries') && !shown('Archive Going out I (Bills)') && !shown('Archive Going out I (Fun)'));
+  check('and becomes expand all', !!buttonNamed('expand all') && !buttonNamed('collapse all'));
+  await press(buttonNamed('expand all'), 'Expand all');
+  check('expand all unfolds every group', expanded('Bills') === 'true' && expanded('Fun') === 'true');
+  check('and shows every row', shown('Archive Groceries') && shown('Archive Going out I (Bills)') && shown('Archive Going out I (Fun)'));
+  check('and becomes collapse all again', !!buttonNamed('collapse all'));
+
+  await press(toggleFor('Bills'), 'the Bills heading, before showing archived');
   await press(buttonNamed('show archived'), 'Show archived');
   check('and shown on request', text().includes('Rainy day'), text());
+  check('a group it brings in arrives open', expanded('Savings') === 'true' && shown('Unarchive Rainy day'), expanded('Savings'));
+  check('a folded group stays folded', expanded('Bills') === 'false' && !shown('Archive Groceries'));
+  await press(toggleFor('Bills'), 'the Bills heading, after showing archived');
   check('marked archived', !!byLabel('Unarchive Rainy day'), text());
 
   /* ---- archive / unarchive -------------------------------------------- */
@@ -107,6 +148,16 @@ window.__runTests = async () => {
   await press(byLabel('Unarchive Groceries'), 'Unarchive Groceries');
   check('unarchive goes through the bridge', JSON.stringify(calls.archived[1]) === '[1,false]', JSON.stringify(calls.archived));
   check('and the list follows again', !!byLabel('Archive Groceries'), text());
+
+  /* ---- archive with a group folded ------------------------------------ */
+  await press(toggleFor('Fun'), 'the Fun heading');
+  await press(byLabel('Archive Groceries'), 'Archive Groceries beside a folded group');
+  check('archive still goes through the bridge', JSON.stringify(calls.archived[2]) === '[1,true]', JSON.stringify(calls.archived));
+  check('the folded group stays folded', expanded('Fun') === 'false' && !shown('Archive Going out I (Fun)'));
+  check('the open one stays open', expanded('Bills') === 'true' && shown('Unarchive Groceries'));
+  await press(byLabel('Unarchive Groceries'), 'Unarchive Groceries again');
+  await press(toggleFor('Fun'), 'the Fun heading again');
+  await press(toggleFor('Bills'), 'the Bills heading, before the merge');
 
   /* ---- merge: impact first, then the write ---------------------------- */
   const monthLoadsBefore = calls.getMonth;
@@ -133,6 +184,7 @@ window.__runTests = async () => {
   check('closes the dialog', !dialog());
   check('the month view is reloaded', calls.getMonth > monthLoadsBefore, 'getMonth calls: ' + calls.getMonth);
   check('the merged category leaves the list', !byLabel('Merge Going out I (Fun) into another category'), text());
+  check('a group folded during the merge stays folded', expanded('Bills') === 'false' && !shown('Archive Groceries'));
 
   return results;
 };

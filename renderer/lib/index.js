@@ -8,18 +8,21 @@
    ============================================================ */
 export { fmt, round2 } from "./format.js";
 export { parseMoney, evalMoney, isExpr } from "./money.js";
-export { hexToSoft } from "./color.js";
-export { MONTH_NAMES, monthLabel, prevMonthId, nextMonthId, daysInMonth, actualDay, makeActualDate } from "./dates.js";
+export { hexToSoft, inkForFill, MEMBER_COLORS } from "./color.js";
+export {
+  MONTH_NAMES, monthLabel, prevMonthId, nextMonthId, daysInMonth,
+  entryDate, entryDateRange, clampEntryDate, stepEntryDate, entryDayLabel, parseEntryDay,
+} from "./dates.js";
 export { BUDGET_THEMES, THEME_IDS, DEFAULT_THEME_ID, GROUP_PALETTE } from "./theme.js";
 export {
   itemActual, monthIncome, monthAllocated, monthActual, monthSavings,
   groupAllocated, groupActual, monthUnallocated, overBudgetItems,
   accountTotals, walletSummary, walletPlan, normalizeItemName,
-  flatItems, recentEntries, nextEntryDay,
+  flatItems, recentEntries, nextEntryDate,
 } from "./selectors.js";
 export { buildEmpty } from "./reducer.js";
 export * from "./bar.js";
-export { confirmReceipt, importOutcome, isBlocked, isInert, labelCounts, moneyBackNote, onlyOutOfMonth, refundOfNote, returnsNote, shortDate, sinkBlocked, willImport, willReturn } from "./imports.js";
+export { confirmReceipt, fetchWindow, importOutcome, isBlocked, isInert, labelCounts, moneyBackNote, onlyOutOfMonth, refundOfNote, returnsNote, shortDate, sinkBlocked, splitTransfers, willImport, willReturn } from "./imports.js";
 
 /* Declared here rather than given a module of its own, because a module would
    be this line plus a header twice its length. It is the one piece of the

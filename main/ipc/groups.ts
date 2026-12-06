@@ -1,38 +1,59 @@
 /* ============================================================
-   IPC: group mutations. 'group:add' returns the group, reusing one with the
-   same name; the rest are optimistic. 'group:update' folds rename (refused
-   onto another group's name), toggle-collapse, and set-savings.
-   Groups are shared by every month, so add, update and reorder are global;
-   'group:delete' takes the group out of ONE month (its plan lines there),
-   archiving it if other months still use it and deleting it if none do.
+   IPC: group mutations. Groups are global (name, icon, kind, order are
+   shared by every month), and each month adopts the ones it shows.
+   'group:add' adopts a group into ONE month, reusing a group with the same
+   name or making a new one, and returns it. 'group:unadopted' lists the
+   groups a month has not adopted, for the Add group field to offer.
+   'group:update' folds rename (refused onto another group's name),
+   toggle-collapse, set-savings, and the icon and its colour; it, reorder,
+   swap and move (into a column, before a card or at its end) are global. 'group:delete' un-adopts the group from ONE month (its plan
+   lines there go too); a group no month adopts and no category uses is
+   deleted.
    ============================================================ */
 import { ipcMain } from 'electron';
 import { getDb } from '../db';
 import { guardAsync } from './envelope';
 import {
-  addGroupByName,
+  addGroupToMonth,
+  listUnadoptedGroups,
   updateGroup,
   deleteGroup,
   reorderGroups,
+  swapGroups,
+  moveGroupTo,
   getGroupById,
 } from '../../database/repositories/months';
-import type { GroupKind } from '../../shared/types';
+import type { GroupKind, GroupOption } from '../../shared/types';
 
 interface GroupPatch {
   name?: string;
   collapsed?: boolean;
   isSavings?: boolean;
   kind?: GroupKind;
+  icon?: string | null;
+  iconColor?: string | null;
 }
 
 export function registerGroupIpc(): void {
-  // By name: a group already called that (archived or not) is reused.
+  // By name: a group already called that is adopted rather than duplicated.
   ipcMain.handle('group:add', (_e, p: { monthId: number; name?: string }) =>
     guardAsync(async () => {
       const db = getDb();
-      const id = addGroupByName(db, p.name || 'New group');
+      const id = addGroupToMonth(db, p.monthId, p.name || 'New group');
       return getGroupById(db, id, p.monthId);
     })
+  );
+
+  ipcMain.handle('group:unadopted', (_e, p: { monthId: number }) =>
+    guardAsync(async (): Promise<GroupOption[]> =>
+      listUnadoptedGroups(getDb(), p.monthId).map((g) => ({
+        id: g.id,
+        name: g.name,
+        icon: g.icon,
+        iconColor: g.icon_color,
+        kind: g.kind,
+      }))
+    )
   );
 
   ipcMain.handle('group:update', (_e, p: { id: number; patch: GroupPatch }) =>
@@ -42,6 +63,8 @@ export function registerGroupIpc(): void {
       if (p.patch.collapsed !== undefined) f.collapsed = p.patch.collapsed ? 1 : 0;
       if (p.patch.kind !== undefined) f.kind = p.patch.kind;
       else if (p.patch.isSavings !== undefined) f.kind = p.patch.isSavings ? 'savings' : 'spend';
+      if (p.patch.icon !== undefined) f.icon = p.patch.icon === null ? null : String(p.patch.icon);
+      if (p.patch.iconColor !== undefined) f.icon_color = p.patch.iconColor === null ? null : String(p.patch.iconColor);
       updateGroup(getDb(), p.id, f);
       return { ok: true };
     })
@@ -59,6 +82,24 @@ export function registerGroupIpc(): void {
     (_e, p: { monthId: number; id: number; targetId: number; after: boolean }) =>
       guardAsync(async () => {
         reorderGroups(getDb(), p.id, p.targetId, p.after);
+        return { ok: true };
+      })
+  );
+
+  ipcMain.handle(
+    'group:swap',
+    (_e, p: { monthId: number; id: number; targetId: number }) =>
+      guardAsync(async () => {
+        swapGroups(getDb(), p.id, p.targetId);
+        return { ok: true };
+      })
+  );
+
+  ipcMain.handle(
+    'group:move',
+    (_e, p: { monthId: number; id: number; column: number; beforeId: number | null }) =>
+      guardAsync(async () => {
+        moveGroupTo(getDb(), p.id, p.column, p.beforeId == null ? null : Number(p.beforeId));
         return { ok: true };
       })
   );

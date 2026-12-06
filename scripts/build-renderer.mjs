@@ -22,8 +22,8 @@
    the watch build in-process alongside Electron.
    ============================================================ */
 import esbuild from 'esbuild';
-import { mkdirSync, copyFileSync, writeFileSync, readdirSync, watch } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { mkdirSync, copyFileSync, writeFileSync, readdirSync, existsSync, watch } from 'node:fs';
+import { join, dirname, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -35,7 +35,7 @@ const outDir = join(rendererDir, 'dist');
    main.jsx overwrites the attribute with the persisted choice; keep this value
    in step with DEFAULT_THEME_ID in renderer/lib/theme.js. */
 const HTML = `<!DOCTYPE html>
-<html lang="en" data-theme="obsidian">
+<html lang="en" data-theme="slate">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -71,25 +71,34 @@ function writeStatics() {
   }
 }
 
-/* Keep dist/app.css in step with renderer/app.css while watching. esbuild only
-   watches the JS import graph, and the stylesheet is copied rather than
-   bundled, so without this a stylesheet edit never reaches dist (and so never
-   reaches the app). The whole renderer directory is watched rather than the one
-   file because editors save by replacing the file, which drops a watch bound to
-   the old inode; changes to anything else there are filtered out, dist/app.css
-   included, so the copy cannot re-trigger itself. Only app.css is copied, not
-   the full writeStatics(): rewriting index.html and the fonts would touch
-   mtimes the app's hot reload is watching, costing a reload per save. */
+/* Keep the stylesheets in dist in step with the source while watching.
+   esbuild only watches the JS import graph, and the stylesheets are copied
+   rather than bundled, so without this a stylesheet edit never reaches dist
+   (and so never reaches the app). Directories are watched rather than files
+   because editors save by replacing the file, which drops a watch bound to the
+   old inode. In renderer/ everything but app.css is filtered out, dist
+   included, so the copy cannot re-trigger itself; in renderer/styles/ every
+   .css file counts. Only the file that changed is copied, not the full
+   writeStatics(): rewriting index.html and the fonts would touch mtimes the
+   app's hot reload is watching, costing a reload per save. */
 function watchCss() {
-  let timer = null;
-  watch(rendererDir, (_event, filename) => {
-    if (filename !== 'app.css') return;
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      copyFileSync(join(rendererDir, 'app.css'), join(outDir, 'app.css'));
-      console.log('[renderer] app.css -> dist');
-    }, 50);
-  });
+  const timers = new Map();
+  const mirror = (dir, wanted) => {
+    watch(dir, (_event, filename) => {
+      if (!filename || !wanted(filename)) return;
+      const from = join(dir, filename);
+      clearTimeout(timers.get(from));
+      timers.set(from, setTimeout(() => {
+        // An editor's temporary or a deleted file is gone by now.
+        if (!existsSync(from)) return;
+        const name = relative(rendererDir, from);
+        copyFileSync(from, join(outDir, name));
+        console.log(`[renderer] ${name} -> dist`);
+      }, 50));
+    });
+  };
+  mirror(rendererDir, (n) => n === 'app.css');
+  mirror(join(rendererDir, 'styles'), (n) => n.endsWith('.css'));
 }
 
 /**

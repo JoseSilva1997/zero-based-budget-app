@@ -144,6 +144,25 @@ app.whenReady().then(() => {
     months.reorderGroups(db, gSave, gSpend, false); // move Savings before Bills
     const groupOrder = months.getMonthTree(db, mid).groups.map((g) => g.name);
     eq(JSON.stringify(groupOrder), JSON.stringify(['Savings', 'Bills']), 'groups reordered');
+    months.swapGroups(db, gSave, gSpend);
+    eq(JSON.stringify(months.getMonthTree(db, mid).groups.map((g) => g.name)), JSON.stringify(['Bills', 'Savings']), 'two groups swap places');
+    months.swapGroups(db, gSave, gSave); // onto itself: nothing
+    months.swapGroups(db, gSave, 999999); // a group that is not there: nothing
+    eq(JSON.stringify(months.getMonthTree(db, mid).groups.map((g) => g.name)), JSON.stringify(['Bills', 'Savings']), 'a swap with itself or a missing group changes nothing');
+    months.swapGroups(db, gSpend, gSave);
+    eq(JSON.stringify(months.getMonthTree(db, mid).groups.map((g) => g.name)), JSON.stringify(['Savings', 'Bills']), 'swapping again puts them back');
+
+    /* ---- the month's counting period: defaults, picked dates, refusals ---- */
+    const defaultPeriod = months.getMonthTree(db, mid).period;
+    eq(/^\d{4}-\d{2}-\d{2}$/.test(defaultPeriod.from) && /^\d{4}-\d{2}-\d{2}$/.test(defaultPeriod.to) && defaultPeriod.from <= defaultPeriod.to, true, 'a month has a default period');
+    months.setMonthPeriod(db, mid, { to: defaultPeriod.from });
+    eq(JSON.stringify(months.getMonthTree(db, mid).period), JSON.stringify({ from: defaultPeriod.from, to: defaultPeriod.from }), 'a picked end is kept');
+    let refused = '';
+    try { months.setMonthPeriod(db, mid, { from: '9999-12-31' }); } catch (e) { refused = e.message; }
+    eq(/can't end before it starts/.test(refused), true, 'a start after the end is refused');
+    eq(JSON.stringify(months.getMonthTree(db, mid).period), JSON.stringify({ from: defaultPeriod.from, to: defaultPeriod.from }), 'a refused period changes nothing');
+    months.setMonthPeriod(db, mid, { to: null });
+    eq(JSON.stringify(months.getMonthTree(db, mid).period), JSON.stringify(defaultPeriod), 'null goes back to the default');
 
     /* ---- granular updates ---- */
     months.updateItem(db, rent, { planned_cents: 110000 });

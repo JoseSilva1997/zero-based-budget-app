@@ -11,6 +11,7 @@ import {
   copyMonth,
   deleteMonth,
   setActiveMonth,
+  setMonthPeriod,
 } from '../../database/repositories/months';
 import type { MonthDeleteResult } from '../../shared/types';
 
@@ -33,6 +34,13 @@ export function registerMonthIpc(): void {
     guardAsync(async (): Promise<MonthDeleteResult> => {
       const activeMonth = deleteMonth(getDb(), p.id);
       return { ok: true, activeMonth };
+    })
+  );
+
+  ipcMain.handle('month:setPeriod', (_e, p: { id: number; from?: string | null; to?: string | null }) =>
+    guardAsync(async () => {
+      setMonthPeriod(getDb(), p.id, { from: p.from, to: p.to });
+      return { ok: true };
     })
   );
 

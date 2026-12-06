@@ -9,11 +9,16 @@
    Refusals throw with copy the UI shows as is. An account with no bank yet
    throws NeedsBankError, which carries what the file looks like, so the UI
    can offer to set the bank up there and then, and retry.
+
+   Before a file is sent, guessStatementAccount says which account it most
+   likely is, by the same two checks, so the dialog that asks can start on
+   the answer.
    ============================================================ */
 import { createHash } from 'crypto';
 import { parseCsv } from './csv';
 import { fingerprintRows } from './fingerprint';
 import { detectPreset, getPreset } from './presets';
+import type { CsvFile } from './csv';
 import type { ParsedRow, PresetKey } from './presets/types';
 
 /** What a statement file looks like, for setting up its account's bank. */
@@ -108,4 +113,36 @@ export function readStatement(
     rows: parsed.map((r, i) => ({ ...r, fingerprint: prints[i] })),
     accountIdentifier: identifier,
   };
+}
+
+/** An account as the guess sees it: the format of its bank's statements
+ *  (null: no bank yet) and the account number its first statement named. */
+export interface GuessAccount {
+  id: number;
+  preset: PresetKey | null;
+  account_identifier: string | null;
+}
+
+/**
+ * Which account a statement is for, when the file says so unambiguously:
+ * the one account whose bank's preset reads the file's header and, where the
+ * file names an account, whose recorded account number is that one. A file
+ * that names no account (Monzo, Revolut) needs the format alone to point at
+ * one account. Anything else, two candidates or none, is null: the household
+ * chooses.
+ */
+export function guessStatementAccount(text: string, accounts: GuessAccount[]): number | null {
+  let file: CsvFile;
+  try {
+    file = parseCsv(text);
+  } catch {
+    return null;
+  }
+  const matches = accounts.filter((a) => {
+    const preset = a.preset ? getPreset(a.preset) : undefined;
+    if (!preset || !preset.detect(file.header)) return false;
+    const named = preset.fileAccountIdentifier(file.records);
+    return named === null || named === a.account_identifier;
+  });
+  return matches.length === 1 ? matches[0].id : null;
 }

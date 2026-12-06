@@ -6,7 +6,7 @@
 import { ipcMain } from 'electron';
 import { getDb } from '../db';
 import { guardAsync } from './envelope';
-import { setMeta } from '../../database/repositories/meta';
+import { isCurrencySymbol, setMeta } from '../../database/repositories/meta';
 import { writeDashboardCards } from '../../database/repositories/dashboardCards';
 import type { AutoBackupMode, DashboardCard } from '../../shared/types';
 
@@ -26,6 +26,10 @@ export function registerSettingsIpc(): void {
       const mode = p.patch.autoBackup;
       if (mode !== undefined && mode !== 'off' && mode !== 'onclose') {
         throw new Error(`Unknown automatic backup setting: ${String(mode)}`);
+      }
+      const currency = p.patch.currency;
+      if (currency !== undefined && !isCurrencySymbol(currency)) {
+        throw new Error(`Unknown currency symbol: ${String(currency)}`);
       }
       const db = getDb();
       // First of the writes: it is the one that can refuse, and a refusal

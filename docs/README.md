@@ -12,9 +12,12 @@ New to the codebase? Read the **feature** docs first; they explain a whole featu
 
 | Feature | Doc | Changes |
 |---|---|---|
-| Categories | [categories](features/categories_feature.md) | #32 |
+| Bank connection | [bank-connection](features/bank-connection_feature.md) | BankSync key, link accounts, fetch into an upload |
+| Categories | [categories](features/categories_feature.md) | #32, rename from this month |
+| Month Budget | [month-budget](features/month-budget_feature.md) | counting period, group icons, figures, panels, two columns, adopted groups, group columns and drop |
 | Dashboard | [dashboard](features/dashboard_feature.md) | cards, swap, titles, spending by group, savings choices |
-| Upload transactions | [upload-transactions](features/upload-transactions_feature.md) | #32, #33, #37, #47, refunds |
+| Settings | [settings](features/settings_feature.md) | hub of categories |
+| Upload transactions | [upload-transactions](features/upload-transactions_feature.md) | #32, #33, #37, #47, refunds, previous-month dates, one drop zone |
 
 ### Decisions
 
@@ -28,6 +31,20 @@ New to the codebase? Read the **feature** docs first; they explain a whole featu
 | 2026-10-31 | Dashboard card titles | Dashboard | [decisions](key-decisions/2026-10-31-dashboard-card-titles_decisions.md) |
 | 2026-10-31 | Dashboard spending by group | Dashboard | [decisions](key-decisions/2026-10-31-dashboard-spending-by-group_decisions.md) |
 | 2026-10-31 | Dashboard savings choices | Dashboard | [decisions](key-decisions/2026-10-31-dashboard-savings-choices_decisions.md) |
+| 2026-11-29 | Rename or move a line from this month on | Categories | [decisions](key-decisions/2026-11-29-rename-from-this-month_decisions.md) |
+| 2026-11-29 | A month takes entries dated in the month before | Upload transactions, Month Budget | [decisions](key-decisions/2026-11-29-previous-month-dates_decisions.md) |
+| 2026-11-29 | One drop zone, the account chosen at Review | Upload transactions | [decisions](key-decisions/2026-11-29-single-drop-zone_decisions.md) |
+| 2026-11-30 | Fetch transactions through BankSync | Bank connection | [decisions](key-decisions/2026-11-30-banksync_decisions.md) |
+| 2026-12-01 | Fetch from bank: start date and accounts | Bank connection | [decisions](key-decisions/2026-12-01-bank-fetch-window_decisions.md) |
+| 2026-12-01 | Settings opens on a hub of categories | Settings | [decisions](key-decisions/2026-12-01-settings-hub_decisions.md) |
+| 2026-12-01 | Statements and Fetch from bank side by side | Upload transactions, Bank connection | [decisions](key-decisions/2026-12-01-upload-two-columns_decisions.md) |
+| 2026-12-01 | Where a bank account's own name is kept | Bank connection | [decisions](key-decisions/2026-12-01-bank-account-names_decisions.md) |
+| 2026-12-06 | The Month Budget redesign | Month Budget, Upload transactions | [decisions](key-decisions/2026-12-06-month-budget-redesign_decisions.md) |
+| 2026-12-06 | Several bank accounts into one account | Bank connection | [decisions](key-decisions/2026-12-06-bank-account-pots_decisions.md) |
+| 2026-12-06 | The slate palette and quieter figure cards | Month Budget, every screen | [decisions](key-decisions/2026-12-06-slate-palette_decisions.md) |
+| 2026-12-06 | Statements first, and Fetch from bank's dates | Upload transactions, Bank connection | [decisions](key-decisions/2026-12-06-fetch-from-bank-second_decisions.md) |
+| 2026-12-06 | A month adopts the groups it shows | Month Budget, Categories | [decisions](key-decisions/2026-12-06-month-adopts-groups_decisions.md) |
+| 2026-12-06 | Groups keep their column, and a drop between cards inserts | Month Budget | [decisions](key-decisions/2026-12-06-group-columns-and-drop_decisions.md) |
 
 ### Pull requests (until 2026-10-30)
 

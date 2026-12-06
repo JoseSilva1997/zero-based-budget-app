@@ -452,6 +452,116 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 13,
+    name: "add budget_months' counting period",
+    // NULL means the default (see monthPeriod in repositories/months.ts), so
+    // only a date the user picked is ever stored.
+    up: (db) => {
+      for (const column of ['period_from', 'period_to']) {
+        if (!hasColumn(db, 'budget_months', column)) {
+          db.exec(`ALTER TABLE budget_months ADD COLUMN ${column} TEXT;`);
+        }
+      }
+    },
+  },
+  {
+    version: 14,
+    name: "add budget_groups' icon and its colour",
+    up: (db) => {
+      for (const column of ['icon', 'icon_color']) {
+        if (!hasColumn(db, 'budget_groups', column)) {
+          db.exec(`ALTER TABLE budget_groups ADD COLUMN ${column} TEXT;`);
+        }
+      }
+    },
+  },
+  {
+    version: 15,
+    name: 'a month adopts the groups it shows',
+    // Groups stay global; this stores which of them each month shows. Every
+    // existing month adopts what it showed at version 14 (every group not
+    // archived, and an archived one where it has a plan line), so nothing
+    // disappears. The backfill runs only when the table is created, so a
+    // second run cannot re-adopt what a month has since dropped. The
+    // triggers keep "a month with a plan line in a group has adopted it"
+    // true on every write path: a new line, a line repointed at another
+    // category (split, merge), and a category moved to another group.
+    up: (db) => {
+      const exists = db
+        .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'budget_month_groups'`)
+        .get();
+      if (!exists) {
+        db.exec(`
+          CREATE TABLE budget_month_groups (
+            budget_month_id INTEGER NOT NULL REFERENCES budget_months(id) ON DELETE CASCADE,
+            group_id INTEGER NOT NULL REFERENCES budget_groups(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (budget_month_id, group_id)
+          );
+          CREATE INDEX idx_budget_month_groups_group ON budget_month_groups(group_id);
+          INSERT INTO budget_month_groups (budget_month_id, group_id)
+            SELECT m.id, g.id FROM budget_months m CROSS JOIN budget_groups g
+             WHERE g.archived = 0
+                OR EXISTS (SELECT 1 FROM budget_items it JOIN categories c ON c.id = it.category_id
+                            WHERE c.group_id = g.id AND it.budget_month_id = m.id);
+        `);
+      }
+      db.exec(`
+        CREATE TRIGGER IF NOT EXISTS budget_items_adopt_group
+        AFTER INSERT ON budget_items FOR EACH ROW
+        BEGIN
+          INSERT OR IGNORE INTO budget_month_groups (budget_month_id, group_id)
+            SELECT NEW.budget_month_id, group_id FROM categories WHERE id = NEW.category_id;
+        END;
+        CREATE TRIGGER IF NOT EXISTS budget_items_adopt_group_on_repoint
+        AFTER UPDATE OF category_id, budget_month_id ON budget_items FOR EACH ROW
+        BEGIN
+          INSERT OR IGNORE INTO budget_month_groups (budget_month_id, group_id)
+            SELECT NEW.budget_month_id, group_id FROM categories WHERE id = NEW.category_id;
+        END;
+        CREATE TRIGGER IF NOT EXISTS categories_adopt_group_on_move
+        AFTER UPDATE OF group_id ON categories FOR EACH ROW
+        BEGIN
+          INSERT OR IGNORE INTO budget_month_groups (budget_month_id, group_id)
+            SELECT DISTINCT budget_month_id, NEW.group_id FROM budget_items WHERE category_id = NEW.id;
+        END;
+      `);
+    },
+  },
+  {
+    version: 16,
+    name: 'each group keeps its column',
+    // Month Budget shows groups in two columns: 0 left, 1 right. Until now a
+    // month split its own groups by position (the first half, rounded up,
+    // left), so adopting a group could push a card across. The column is
+    // global, like sort_order. Each group takes the column it had in the
+    // latest month that adopts it, so that month looks exactly as it did and
+    // older months as near as one global column allows; a group no month
+    // adopts takes its place in the whole list, split in half the same way.
+    // The backfill runs only when the column is added.
+    up: (db) => {
+      if (hasColumn(db, 'budget_groups', 'col')) return;
+      db.exec(`ALTER TABLE budget_groups ADD COLUMN col INTEGER NOT NULL DEFAULT 0 CHECK (col IN (0, 1));`);
+      const half = (ids: number[]): Array<[number, number]> =>
+        ids.map((id, i) => [id, i < Math.ceil(ids.length / 2) ? 0 : 1]);
+      const col = new Map<number, number>();
+      const monthIds = (db.prepare(`SELECT id FROM budget_months ORDER BY month DESC`).all() as Array<{ id: number }>).map((r) => r.id);
+      const adopted = db.prepare(
+        `SELECT g.id FROM budget_groups g
+           JOIN budget_month_groups mg ON mg.group_id = g.id AND mg.budget_month_id = ?
+          ORDER BY g.sort_order, g.id`
+      );
+      for (const m of monthIds) {
+        const ids = (adopted.all(m) as Array<{ id: number }>).map((r) => r.id);
+        for (const [id, c] of half(ids)) if (!col.has(id)) col.set(id, c);
+      }
+      const all = (db.prepare(`SELECT id FROM budget_groups ORDER BY sort_order, id`).all() as Array<{ id: number }>).map((r) => r.id);
+      for (const [id, c] of half(all)) if (!col.has(id)) col.set(id, c);
+      const set = db.prepare(`UPDATE budget_groups SET col = ? WHERE id = ?`);
+      for (const [id, c] of col) set.run(c, id);
+    },
+  },
 ];
 
 /** Trimmed, inner whitespace collapsed, case-folded: the form names are

@@ -50,3 +50,20 @@ export function setMeta(db: Database.Database, key: MetaKey, value: string | nul
 export function readAutoBackupMode(db: Database.Database): AutoBackupMode {
   return getMeta(db, 'autoBackup') === 'off' ? 'off' : 'onclose';
 }
+
+/** The currency symbols the app offers. Settings' General page shows the same three. */
+export const CURRENCY_SYMBOLS: readonly string[] = ['$', '£', '€'];
+
+export function isCurrencySymbol(value: unknown): value is string {
+  return typeof value === 'string' && CURRENCY_SYMBOLS.includes(value);
+}
+
+/**
+ * The currency symbol, normalised. Unset, or a symbol the app no longer
+ * offers (¥, ₹, C$ and A$ were retired), reads as the default '$'. The stored
+ * row is left as it is; the next pick in Settings overwrites it.
+ */
+export function readCurrency(db: Database.Database): string {
+  const stored = getMeta(db, 'currency');
+  return isCurrencySymbol(stored) ? stored : '$';
+}
