@@ -473,3 +473,13 @@ kbd {
   border: 1px solid var(--rule-strong); border-bottom-width: 2px;
   white-space: nowrap;
 }
+
+/* A date picked from a calendar (renderer/ui/datepick.jsx DatePick): a small
+   button that shows the date as "28 Nov", in figures that keep one width,
+   with the native date field unseen under it so the calendar opens from
+   there. Out of range, it takes the field's error edge (DESIGN.md, Inputs). */
+.date-pick { position: relative; display: inline-flex; }
+.btn.date-pick-btn { min-width: 68px; font-size: var(--text-13); font-variant-numeric: tabular-nums; color: var(--ink); }
+.btn.date-pick-btn.is-invalid { border-color: var(--breach); }
+.btn.date-pick-btn:disabled { pointer-events: none; }
+.date-pick-input { position: absolute; inset: 0; width: 100%; opacity: 0; pointer-events: none; color-scheme: dark; }

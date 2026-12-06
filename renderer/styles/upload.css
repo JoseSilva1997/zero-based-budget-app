@@ -28,7 +28,7 @@
    No card of its own, straight on the board: the files in the upload and the
    ones held for it as quiet lines across the whole width, since a fetched file
    and a dropped one land in the same list, then the two ways in under them,
-   one above the other: Fetch from bank, an "or", then statements. Which
+   one above the other: statements, an "or", then Fetch from bank. Which
    account a file is for is asked at Review, not here, so the box names no
    account of its own. */
 .upload-box { display: flex; flex-direction: column; gap: var(--space-5); }
@@ -376,7 +376,7 @@
 .upload-previous-files { color: var(--ink-2); }
 .upload-previous-count { color: var(--muted); font-size: var(--text-12); white-space: nowrap; }
 
-/* Fetch from the bank, the box's upper section (renderer/Upload.jsx
+/* Fetch from the bank, the box's lower section (renderer/Upload.jsx
    BankFetch): a dropdown of the linked bank accounts, the start and end dates
    and the button, in one row. The ticks are the review's redrawn ones, since they
    say the same kind of thing. */
@@ -395,11 +395,8 @@
    row never reflows when it changes. */
 .upload-bank-go { flex: none; width: 164px; justify-content: center; white-space: nowrap; }
 .upload-bank-word { font-size: var(--text-13); color: var(--muted); white-space: nowrap; }
-/* The app is dark-only; the native picker's icon follows the scheme. */
-.upload-bank-date { width: auto; font-size: var(--text-13); color-scheme: dark; }
-/* A start outside the range: the field's error edge (DESIGN.md, Inputs) and
-   a quiet line saying which dates it takes. */
-.upload-bank-date.is-invalid, .upload-bank-date.is-invalid:focus { border-color: var(--breach); box-shadow: none; }
+/* The dates are DatePick buttons ("28 Nov"); one outside the range takes the
+   error edge there, and this quiet line says which dates it takes. */
 .upload-bank-range { font-size: var(--text-12); color: var(--muted); }
 /* The accounts, ticked in a menu under the dropdown button, above the sheet
    it opens from and as wide as the button. */

@@ -15,7 +15,7 @@
    it has to follow every tick as it happens.
    ============================================================ */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, AnchoredMenu, ConfirmDialog, EmptyState, Icons, Modal, Sheet, TextInline } from './ui/index.js';
+import { Alert, AnchoredMenu, ConfirmDialog, DatePick, EmptyState, Icons, Modal, Sheet, TextInline } from './ui/index.js';
 import { confirmReceipt, cx, fetchWindow, fmt, importOutcome, isBlocked, isInert, labelCounts, monthLabel, onlyOutOfMonth, shortDate, sinkBlocked, splitTransfers } from './lib/index.js';
 import { MONTH_NAMES } from './lib/dates.js';
 import { useStore } from './store.jsx';
@@ -241,21 +241,26 @@ function AssignDialog({ held, review, month, onSent, onChanged, onCancel, onDone
 }
 
 /* ---- fetch from the bank ------------------------------------------------
-   The box's right column, beside the drop zone, for the bank accounts linked
-   in Settings. With none linked it is still drawn, greyed, with a line saying
-   where to link one, and Fetch is off. The start
-   date is the month's 1st to begin with and can reach back to the 1st of the
-   month before; the end is fixed, the month's last day or today if sooner. When the
-   month's 1st comes after today the start is today. A start typed outside
-   the range marks the field and says the range, and Fetch waits. A
-   tickbox per linked bank account, all ticked each time the sheet opens, says
-   which are fetched. Each ticked one is added to the upload as a file; a
-   refusal (already fetched, nothing in the period) is said with its account's
-   label and the rest go on. */
-function BankFetch({ targets, month, period, onChanged, onError }) {
+   The box's lower section, under the statements, for the bank accounts
+   linked in Settings. With no bank connected, or none of its accounts
+   linked, it is still drawn, greyed, with a line saying what to do in
+   Settings, and Fetch is off: it is there to say the way in exists.
+
+   The dates read "28 Nov" (DatePick), as Month Budget's own do. The start is
+   the first day the month counts ('period'), and can reach back to the 1st
+   of the month before; the end is the last day the month counts, or today if
+   that is sooner. No day after today can be picked (nor after the month's
+   last day, which the fetch itself refuses), and the start can't pass the
+   end. 'today' is the day the sheet takes as today, for tests; the computer's
+   own day otherwise. A date outside the range marks its button and says the
+   range, and Fetch waits. A tickbox per linked bank account, all ticked each
+   time the sheet opens, says which are fetched. Each ticked one is added to
+   the upload as a file; a refusal (already fetched, nothing in the period)
+   is said with its account's label and the rest go on. */
+function BankFetch({ targets, connected, month, period, today, onChanged, onError }) {
   const none = targets.length === 0;
   const { imports } = useStore();
-  const win = fetchWindow(month, new Date(), period);
+  const win = fetchWindow(month, today || new Date(), period);
   const [from, setFrom] = useState(win.from);
   const [to, setTo] = useState(win.to);
   const [unticked, setUnticked] = useState(() => new Set());
@@ -280,6 +285,8 @@ function BankFetch({ targets, month, period, onChanged, onError }) {
   const toMin = fromOk ? from : win.min;
   const toOk = !!to && to >= toMin && to <= win.max;
   const datesOk = fromOk && toOk;
+  // The calendar keeps the start to the end, once the end is good.
+  const fromMax = toOk ? to : win.max;
 
   const toggle = (key) => setUnticked((prev) => {
     const next = new Set(prev);
@@ -332,13 +339,11 @@ function BankFetch({ targets, month, period, onChanged, onError }) {
         )}
         <div className="upload-bank-when">
           <span className="upload-bank-word">From</span>
-          <input type="date" className={cx("tinput tray upload-bank-date", !fromOk && "is-invalid")} aria-label="Fetch from"
-            aria-invalid={!fromOk || undefined} aria-describedby={fromOk ? undefined : "upload-bank-range"}
-            disabled={none} value={from} min={win.min} max={win.max} onChange={(e) => setFrom(e.target.value)} />
+          <DatePick label="Fetch from" value={from} min={win.min} max={fromMax} onPick={setFrom} disabled={none}
+            invalid={!fromOk} describedBy={fromOk ? undefined : "upload-bank-range"} />
           <span className="upload-bank-word">to</span>
-          <input type="date" className={cx("tinput tray upload-bank-date", !toOk && "is-invalid")} aria-label="Fetch to"
-            aria-invalid={!toOk || undefined} aria-describedby={fromOk && !toOk ? "upload-bank-range" : undefined}
-            disabled={none} value={to} min={toMin} max={win.max} onChange={(e) => setTo(e.target.value)} />
+          <DatePick label="Fetch to" value={to} min={toMin} max={win.max} onPick={setTo} disabled={none}
+            invalid={!toOk} describedBy={fromOk && !toOk ? "upload-bank-range" : undefined} />
         </div>
         <button className="btn upload-bank-go" onClick={run} disabled={fetching || chosen.length === 0 || !datesOk}
           aria-describedby={none ? "upload-bank-none" : undefined}>
@@ -352,7 +357,9 @@ function BankFetch({ targets, month, period, onChanged, onError }) {
       )}
       {none && (
         <p id="upload-bank-none" className="upload-bank-none" data-bank-none>
-          No bank account is linked. Link one in Settings, under Bank connection.
+          {connected
+            ? "No bank account is linked. Link one in Settings, under Bank connection."
+            : "Connect a bank in Settings to fetch from it."}
         </p>
       )}
     </div>
@@ -360,9 +367,9 @@ function BankFetch({ targets, month, period, onChanged, onError }) {
 }
 
 /* ---- the upload step: one box for every statement ----------------------
-   Two columns under one list of files: statements on the left, Fetch from
-   bank on the right (BankFetch; only when the bridge has a bank connection,
-   else the drop zone takes the width). Files dropped on the box, or chosen
+   Two ways in under one list of files: statements first, then an "or", then
+   Fetch from bank (BankFetch; only when the bridge has a bank connection at
+   all, else the drop zone is alone). Files dropped on the box, or chosen
    from its picker, are held here and listed in it, not sent: which account
    each is for is asked once, for all of them, when Review is pressed
    (AssignDialog). The files already in the month's upload, dropped or
@@ -371,7 +378,7 @@ function BankFetch({ targets, month, period, onChanged, onError }) {
    on. */
 const NO_BANK = { encryptionAvailable: true, hasKey: false, accounts: [] };
 
-function UploadStep({ review, month, period, onChanged, onReview, onAsking }) {
+function UploadStep({ review, month, period, today, onChanged, onReview, onAsking }) {
   const { imports } = useStore();
   const [held, setHeld] = useState([]);
   const nextKey = useRef(0);
@@ -470,13 +477,6 @@ function UploadStep({ review, month, period, onChanged, onReview, onAsking }) {
           </ul>
         )}
         <div className="upload-sources">
-          {bank && (
-            <div className={cx("upload-source upload-bank-side", bankTargets.length === 0 && "is-disabled")} data-bank-side>
-              <h3 className="eyebrow upload-source-title">Fetch from bank</h3>
-              <BankFetch key={month} targets={bankTargets} month={month} period={period} onChanged={onChanged} onError={setError} />
-            </div>
-          )}
-          {bank && <div className="upload-or">or</div>}
           <div className="upload-source" data-upload-statements>
             {bank && <h3 className="eyebrow upload-source-title">Statements</h3>}
             <label className={cx("upload-drop", over && "is-over")}
@@ -490,6 +490,14 @@ function UploadStep({ review, month, period, onChanged, onReview, onAsking }) {
                 onChange={(e) => { const list = [...e.target.files]; e.target.value = ""; hold(list); }} />
             </label>
           </div>
+          {bank && <div className="upload-or">or</div>}
+          {bank && (
+            <div className={cx("upload-source upload-bank-side", bankTargets.length === 0 && "is-disabled")} data-bank-side>
+              <h3 className="eyebrow upload-source-title">Fetch from bank</h3>
+              <BankFetch key={month} targets={bankTargets} connected={!!bank.hasKey} month={month} period={period} today={today}
+                onChanged={onChanged} onError={setError} />
+            </div>
+          )}
         </div>
         {error && <Alert className="upload-box-error">{error}</Alert>}
       </section>
@@ -1034,7 +1042,9 @@ function PreviousImports({ history, onUndo }) {
 }
 
 /* ---- the sheet --------------------------------------------------------- */
-function UploadSheet({ month, period, currency, onClose }) {
+/* 'today' is the day the sheet takes as today (a Date), for tests; left out,
+   it is the computer's own day. */
+function UploadSheet({ month, period, currency, today, onClose }) {
   const { imports, toast } = useStore();
   const [review, setReview] = useState(null);
   // 'upload' | 'review'. Decided once, on the first read: a pending upload
@@ -1127,7 +1137,7 @@ function UploadSheet({ month, period, currency, onClose }) {
           </div>
         </div>
       }>
-      {review && step === "upload" && <UploadStep review={review} month={month} period={period} onChanged={load} onReview={() => setStep("review")} onAsking={setAssigning} />}
+      {review && step === "upload" && <UploadStep review={review} month={month} period={period} today={today} onChanged={load} onReview={() => setStep("review")} onAsking={setAssigning} />}
       {review && step === "review" && <ReviewStep review={review} currency={currency} onUpdate={updateRow} onBack={() => setStep("upload")}
         busy={busy} onConfirm={confirm} onDiscard={() => setAsk({ kind: "discard" })} />}
 

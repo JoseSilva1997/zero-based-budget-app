@@ -8,9 +8,9 @@ Every actual entry used to be typed by hand: a month of spending across several 
 
 ## What it does
 
-- **Upload transactions** in Month Budget opens a large overlay with one box, split down the middle by a hairline: **Statements** on the left, one drop zone, and **Fetch from bank** on the right (see [bank connection](bank-connection_feature.md); the drop zone takes the whole width when the app has no bank connection). Under 1024px wide (reached through the View menu's zoom) the two stack, the fetch under the drop zone. You drop (or choose) the CSV statements downloaded from the bank, as many as you like, for any of your accounts. They are held in the box, not sent yet.
+- **Import** in Month Budget opens the Upload transactions panel down the right edge, with two ways in, one above the other: **Statements** first, one drop zone, then an "or", then **Fetch from bank** (see [bank connection](bank-connection_feature.md); the drop zone is alone when the app has no bank connection at all). With no bank connected, Fetch from bank is still there, greyed and disabled, with the line "Connect a bank in Settings to fetch from it.", so the option is seen; with a bank connected but none of its accounts linked, the line says to link one. Its **From** and **to** dates read "28 Nov", as Month Budget's own do: **from** starts on the month's From, **to** on the month's To, or today if that is sooner. No day after today can be picked, and From can't pass To. You drop (or choose) the CSV statements downloaded from the bank, as many as you like, for any of your accounts. They are held in the box, not sent yet.
 - **Which account.** Pressing **Review** asks, in one dialog, which account each held file is for. Where the file makes it clear, its account is already chosen: the one account whose bank reads the file and, where the file names its account number (Lloyds, NatWest), whose number it is; for Monzo and Revolut, which name no account, the one account on that bank. **Add and review** sends them in order. A refusal ("This is the statement for ••1234, not Joint.") is said on that file's line; an account with no bank yet sets its bank up on that line, and the file is sent again. Once every file is in, the review opens.
-- The files already in the month's upload, dropped or fetched, are listed across the top of the box over both columns, with their account, and can still be removed. Review with no file held goes straight to the review.
+- The files already in the month's upload, dropped or fetched, are listed across the top of the box over both ways in, with their account, and can still be removed. Review with no file held goes straight to the review.
 - Supported banks: **Monzo, Lloyds, Revolut, NatWest**. Monzo's shorter export (ID, Created, Title...) is read too, and a Lloyds export with only some of its columns chosen.
 - The app reads every transaction and suggests a category, learning from earlier uploads. It flags anything that needs attention:
   - possible duplicates of entries you already typed
@@ -111,6 +111,7 @@ stateDiagram-v2
 6. [Previous-month dates](../key-decisions/2026-11-29-previous-month-dates_decisions.md): a month takes rows dated in the month before.
 7. [One drop zone](../key-decisions/2026-11-29-single-drop-zone_decisions.md): every statement goes in one box, and each file's account is chosen in one dialog at Review.
 8. [Statements and Fetch from bank side by side](../key-decisions/2026-12-01-upload-two-columns_decisions.md): the box's two ways in as two columns, the fetch shown greyed when nothing is linked.
+9. [Statements first, and Fetch from bank's dates](../key-decisions/2026-12-06-fetch-from-bank-second_decisions.md): the fetch under the statements and greyed with no bank, its dates as "28 Nov", ending today or on the month's To, never after today.
 
 ## Changelog
 
@@ -138,3 +139,4 @@ stateDiagram-v2
 | 2026-11-29 | staging | The drop zone is three times taller (201px), an easier target for a dragged file. |
 | 2026-12-01 | staging | The box puts Statements and Fetch from bank side by side, split down the middle, stacked under 1024px; the file list runs across both. |
 | 2026-12-06 | The upload sheet is a panel down the right edge, like Add spend, up to 940px wide (it was a centred sheet). The review table's tracks are defined once (`--upload-cols`): the labels column shrinks and wraps its chips before the names shrink. Fetch from bank's dates start on the month's From and To in Month Budget. |
+| 2026-12-06 | staging | Fix: statements come first and Fetch from bank second. With no bank connected, Fetch from bank is shown greyed and disabled with "Connect a bank in Settings to fetch from it." Its dates read "28 Nov" (a button over the hidden date field, `DatePick` in `renderer/ui/datepick.jsx`) instead of the locale's "28/11/2026"; To starts on the month's To, or today if that is sooner; no day after today can be picked, and From can't pass To. |

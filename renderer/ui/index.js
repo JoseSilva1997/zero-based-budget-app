@@ -12,6 +12,7 @@
      icons        the two icon sets
      layout       the page skeleton (title block, section headings)
      inputs       the editable primitives (amount, day, name)
+     datepick     a date picked from a calendar, shown as "28 Nov"
      readouts     small components that show a value and take no input
      rows         a thing and what is true of it, at three depths
      notices      what the app says when there is nothing, or something failed
@@ -40,6 +41,7 @@
 export { Icons, MsIcons } from "./icons.jsx";
 export { PageHeader, Section } from "./layout.jsx";
 export { MoneyInput, DayField, TextInline, FieldChip } from "./inputs.jsx";
+export { DatePick } from "./datepick.jsx";
 export { Tile, Stat, Avatar, DiffPill, MiniBar, Spinner } from "./readouts.jsx";
 export { ObjectRow } from "./rows.jsx";
 export { EmptyState, Alert } from "./notices.jsx";

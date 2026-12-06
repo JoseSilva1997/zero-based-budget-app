@@ -21,9 +21,11 @@
        goes through importUpdateRow and the review is read again;
      - the over-plan line is computed locally, Confirm imports and refreshes
        the month, and Undo puts an import back to pending;
-     - the box puts the statements and Fetch from bank side by side, split
-       down the middle (stacked under 1024px), and the fetch column stays,
-       greyed with a line saying where to link one, when nothing is linked.
+     - the box puts the statements first and Fetch from bank under them, and
+       the fetch section stays, greyed with a line saying what to do in
+       Settings, when there is no bank or nothing is linked; its dates read
+       "28 Nov", end on today or the month's own end if that is past, and
+       never reach past today.
        The page links the app's real stylesheet for those layout checks.
 
    Also unit-tests the pure helpers in renderer/lib/imports.js.
@@ -221,7 +223,7 @@ window.api = {
   },
   bankSyncFetch: async (monthId, accountId, from, to, keys) => {
     if (server.fetchRefusal) throw new Error(server.fetchRefusal);
-    server.calls.fetched.push([monthId, accountId, from, keys]);
+    server.calls.fetched.push([monthId, accountId, from, to, keys]);
     return { id: 300 + server.calls.fetched.length, batchId: 7, filename: 'Bank, 2026-10', rowCount: 2 };
   },
   accountSetBank: async (accountId, bankId, product) => {
@@ -268,12 +270,13 @@ function ToastProbe() {
   const { toastMsg } = useStore();
   return createElement('output', { 'data-toast': toastMsg ? toastMsg.tone : '' }, toastMsg ? toastMsg.message : '');
 }
-const mount = async () => {
+// 'props' may give the sheet a month, its period and the day it takes as today.
+const mount = async (props = {}) => {
   if (root) root.unmount();
   closed = 0;
   root = createRoot(host);
   root.render(createElement(StoreProvider, null,
-    createElement(UploadSheet, { month: '2026-10', currency: '£', onClose: () => { closed += 1; } }),
+    createElement(UploadSheet, { month: '2026-10', currency: '£', onClose: () => { closed += 1; }, ...props }),
     createElement(ToastProbe)));
   await settle();
 };
@@ -426,6 +429,10 @@ function unitTests() {
   check('unit: a month not started yet starts today, not after its end',
     w('2026-12', 2026, 11, 27) === '{"min":"2026-11-01","from":"2026-11-27","to":"2026-11-27","max":"2026-11-27"}', w('2026-12', 2026, 11, 27));
   check('unit: January can reach back to December', w('2027-01', 2027, 3, 2) === '{"min":"2026-12-01","from":"2027-01-01","to":"2027-01-29","max":"2027-01-31"}', w('2027-01', 2027, 3, 2));
+  // With the month's period: the end is its 'to', or today if that is sooner.
+  const pw = (y, mo, d) => JSON.stringify(fetchWindow('2026-12', new Date(y, mo - 1, d, 15, 0), { from: '2026-11-28', to: '2026-12-25' }));
+  check("unit: the period's end still ahead, the end is today", pw(2026, 12, 3) === '{"min":"2026-11-01","from":"2026-11-28","to":"2026-12-03","max":"2026-12-03"}', pw(2026, 12, 3));
+  check("unit: the period's end past, the end is the period's", pw(2026, 12, 28) === '{"min":"2026-11-01","from":"2026-11-28","to":"2026-12-25","max":"2026-12-28"}', pw(2026, 12, 28));
 }
 
 // A step that throws ends the run as one failed check, so the checks before
@@ -899,16 +906,24 @@ async function runSuite() {
   ] };
   await mount();
   const fetchBox = () => document.querySelector('[data-bank-fetch]');
-  const startIn = () => byLabel('Fetch from');
+  // Each date is a button that shows it as "1 Oct", over a hidden native
+  // date input that holds the value and opens the calendar.
+  const dateIn = (label) => document.querySelector('[data-date-pick="' + label + '"]');
+  const dateBtn = (label) => [...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || '').startsWith(label + ' '));
+  const startIn = () => dateIn('Fetch from');
   const tickFor = (label) => byLabel('Fetch ' + label);
   const fetchBtn = () => fetchBox() && [...fetchBox().querySelectorAll('button')].find((b) => /Fetch/.test(b.textContent));
   check('the fetch section is there with a linked account', !!fetchBox(), text().slice(0, 300));
-  check('the start is a date input', startIn() && startIn().type === 'date', startIn() && startIn().outerHTML);
+  check('the start holds a hidden date input', startIn() && startIn().type === 'date' && startIn().getAttribute('aria-hidden') === 'true', startIn() && startIn().outerHTML);
   check('it starts on the 1st of the month', startIn() && startIn().value === '2026-10-01', startIn() && startIn().value);
+  check('shown as day and short month, as the rest of Month Budget', dateBtn('Fetch from') && dateBtn('Fetch from').textContent.trim() === '1 Oct',
+    dateBtn('Fetch from') && dateBtn('Fetch from').outerHTML);
+  check('the button names the date it holds', dateBtn('Fetch from') && dateBtn('Fetch from').getAttribute('aria-label') === 'Fetch from 1 Oct');
   check('it can reach back to the 1st of the month before', startIn() && startIn().min === '2026-09-01', startIn() && startIn().min);
-  check('and no later than the end', startIn() && startIn().max === '2026-10-31', startIn() && startIn().max);
-  const endIn = () => byLabel('Fetch to');
-  check('the end is a date input, starting on the last Friday', endIn() && endIn().type === 'date' && endIn().value === '2026-10-30', endIn() && endIn().outerHTML);
+  check('and no later than the end', startIn() && startIn().max === '2026-10-30', startIn() && startIn().max);
+  const endIn = () => dateIn('Fetch to');
+  check('the end is a date too, starting on the last Friday', endIn() && endIn().type === 'date' && endIn().value === '2026-10-30', endIn() && endIn().outerHTML);
+  check('shown as "30 Oct"', dateBtn('Fetch to') && dateBtn('Fetch to').textContent.trim() === '30 Oct', dateBtn('Fetch to') && dateBtn('Fetch to').outerHTML);
   // The accounts are in a dropdown of tickboxes, opened from its button.
   const pick = () => fetchBox() && fetchBox().querySelector('[data-bank-pick]');
   const ticks = () => [...document.querySelectorAll('.upload-bank-menu input[type="checkbox"]')];
@@ -923,9 +938,10 @@ async function runSuite() {
   check('the dropdown says how many are chosen', pick() && /Example Bank Everyday/.test(pick().textContent), pick() && pick().textContent);
   await setValue(startIn(), '2026-09-15');
   check('the start can be changed', startIn() && startIn().value === '2026-09-15', startIn() && startIn().value);
+  check('and the button shows the new date', dateBtn('Fetch from') && dateBtn('Fetch from').textContent.trim() === '15 Sep', dateBtn('Fetch from') && dateBtn('Fetch from').outerHTML);
   await press(fetchBtn(), 'Fetch from bank');
   check('only the ticked account is fetched, from the chosen start',
-    JSON.stringify(server.calls.fetched) === '[[1,1,"2026-09-15",["b1/a1"]]]', JSON.stringify(server.calls.fetched));
+    JSON.stringify(server.calls.fetched) === '[[1,1,"2026-09-15","2026-10-30",["b1/a1"]]]', JSON.stringify(server.calls.fetched));
   await press(tickFor('Example Bank Everyday ••1234'), 'the Everyday tickbox');
   check('with none ticked, Fetch waits', fetchBtn() && fetchBtn().disabled, fetchBtn() && fetchBtn().outerHTML);
   const rangeHint = () => fetchBox() && fetchBox().querySelector('[data-bank-range]');
@@ -934,11 +950,37 @@ async function runSuite() {
   await setValue(startIn(), '2026-08-31');
   check('a start before the range: Fetch waits', fetchBtn() && fetchBtn().disabled, fetchBtn() && fetchBtn().outerHTML);
   check('and says the dates it takes', rangeHint() && /1 Sep/.test(rangeHint().textContent) && /31 Oct/.test(rangeHint().textContent), fetchBox() && fetchBox().textContent);
-  check('the date is marked invalid', startIn() && startIn().getAttribute('aria-invalid') === 'true', startIn() && startIn().outerHTML);
+  check('the date is marked invalid', dateBtn('Fetch from') && dateBtn('Fetch from').getAttribute('aria-invalid') === 'true', dateBtn('Fetch from') && dateBtn('Fetch from').outerHTML);
   await setValue(startIn(), '2026-10-01');
   check('back in range, the hint goes and Fetch is ready', !rangeHint() && fetchBtn() && !fetchBtn().disabled, fetchBox() && fetchBox().textContent);
 
-  /* ---- 16. Fetch from bank above the statements, one column ---------- */
+  /* ---- 15b. the end date: today, or the month's own end if that is past */
+  // December counts 28 Nov to 25 Dec. On 3 Dec its end is still ahead, so the
+  // fetch ends today; on 28 Dec it is past, so the fetch ends on it. No day
+  // after today can be picked either way, and the start can't pass the end.
+  const DEC = { month: '2026-12', period: { from: '2026-11-28', to: '2026-12-25' } };
+  server.calls.fetched = [];
+  await mount({ ...DEC, today: new Date(2026, 11, 3, 15, 0) });
+  check('the month still running: the end starts on today', endIn() && endIn().value === '2026-12-03'
+    && dateBtn('Fetch to') && dateBtn('Fetch to').textContent.trim() === '3 Dec', endIn() && endIn().outerHTML);
+  check('the month still running: no day after today can be picked', endIn() && endIn().max === '2026-12-03', endIn() && endIn().max);
+  check("the start begins on the month's own first day", startIn() && startIn().value === '2026-11-28'
+    && dateBtn('Fetch from') && dateBtn('Fetch from').textContent.trim() === '28 Nov', startIn() && startIn().outerHTML);
+  check('the start can be no later than the end', startIn() && startIn().max === '2026-12-03', startIn() && startIn().max);
+  await press(fetchBtn(), 'Fetch from bank, December');
+  const fetchedDates = () => JSON.stringify(server.calls.fetched.map((c) => [c[1], c[2], c[3]]));
+  check('what is fetched is what is shown', fetchedDates() === '[[1,"2026-11-28","2026-12-03"],[2,"2026-11-28","2026-12-03"]]', fetchedDates());
+  await mount({ ...DEC, today: new Date(2026, 11, 28, 15, 0) });
+  check("the month's end past: the end starts on it", endIn() && endIn().value === '2026-12-25'
+    && dateBtn('Fetch to') && dateBtn('Fetch to').textContent.trim() === '25 Dec', endIn() && endIn().outerHTML);
+  check("the month's end past: days up to today can be picked, none after", endIn() && endIn().max === '2026-12-28', endIn() && endIn().max);
+  await setValue(endIn(), '2026-12-10');
+  check('an earlier end holds the start back to it', startIn() && startIn().max === '2026-12-10' && endIn().min === '2026-11-28',
+    startIn() && startIn().outerHTML);
+  check('and the end shows the day picked', dateBtn('Fetch to') && dateBtn('Fetch to').textContent.trim() === '10 Dec', dateBtn('Fetch to') && dateBtn('Fetch to').outerHTML);
+  await mount();
+
+  /* ---- 16. statements above Fetch from bank, one column -------------- */
   // The page links the app's real stylesheet and the window is 1280 wide,
   // so these read layout, not class names.
   const statements = () => box() && box().querySelector('[data-upload-statements]');
@@ -952,10 +994,10 @@ async function runSuite() {
   let g = stacked();
   check('the fetch and the statements are both in the box', !!g, box() && box().innerHTML.slice(0, 400));
   if (g) {
-    check('the fetch is above the statements, in one column',
-      g.bank.bottom <= g.st.top + 1 && Math.abs(g.bank.left - g.st.left) < 2, JSON.stringify({ bank: g.bank, st: g.st }));
+    check('the statements are above the fetch, in one column',
+      g.st.bottom <= g.bank.top + 1 && Math.abs(g.bank.left - g.st.left) < 2, JSON.stringify({ bank: g.bank, st: g.st }));
     const or = box().querySelector('.upload-or');
-    check('an "or" sits between them', or && /^or$/.test(or.textContent.trim()) && rect(or).top >= g.bank.bottom - 1 && rect(or).bottom <= g.st.top + 1,
+    check('an "or" sits between them', or && /^or$/.test(or.textContent.trim()) && rect(or).top >= g.st.bottom - 1 && rect(or).bottom <= g.bank.top + 1,
       or ? JSON.stringify(rect(or)) : 'no .upload-or');
     check('both are as wide as the box', g.st.width > g.w.width * 0.8 && g.bank.width > g.w.width * 0.8, g.st.width + ' / ' + g.bank.width + ' of ' + g.w.width);
     check('the drop zone is in the statements section', statements().contains(box().querySelector('.upload-drop')));
@@ -975,11 +1017,13 @@ async function runSuite() {
   await press(fetchBtn(), 'Fetch from bank, refused');
   server.fetchRefusal = null;
   const err = box() && box().querySelector('.upload-box-error');
-  check('the refusal is shown under both sections', err && /no transactions/.test(err.textContent) && statements()
-    && rect(err).top >= rect(statements()).bottom - 1 && !bankSide().contains(err), err ? err.outerHTML : text().slice(0, 300));
+  check('the refusal is shown under both sections', err && /no transactions/.test(err.textContent) && bankSide()
+    && rect(err).top >= rect(bankSide()).bottom - 1 && !bankSide().contains(err), err ? err.outerHTML : text().slice(0, 300));
 
-  // No linked account: the column is still there, greyed, and says where to link one.
-  const noneLinked = async (status, why) => {
+  // No linked account: the column is still there, greyed, under the
+  // statements, and says what to do in Settings: connect a bank when there is
+  // no connection, link an account when there is one.
+  const noneLinked = async (status, why, says) => {
     server.bankStatus = status;
     await mount();
     const side = bankSide();
@@ -987,7 +1031,10 @@ async function runSuite() {
     if (!side) return;
     check(why + ': its Fetch button is disabled', fetchBtn() && fetchBtn().disabled, fetchBtn() && fetchBtn().outerHTML);
     const hint = side.querySelector('[data-bank-none]');
-    check(why + ': it says how to link one', hint && /Settings/.test(hint.textContent) && /Bank connection/.test(hint.textContent), side.textContent);
+    check(why + ': it says what to do in Settings', hint && says.test(hint.textContent), hint ? hint.textContent : side.textContent);
+    const st = statements();
+    check(why + ': the statements come first', st && rect(st).bottom <= rect(side).top + 1, st && JSON.stringify({ st: rect(st), bank: rect(side) }));
+    check(why + ': its dates are disabled too', dateBtn('Fetch from') && dateBtn('Fetch from').disabled && dateBtn('Fetch to') && dateBtn('Fetch to').disabled);
     check(why + ': it is styled as disabled', side.classList.contains('is-disabled')
       && parseFloat(getComputedStyle(side.querySelector('.upload-bank-when')).opacity) < 1, side.className);
     check(why + ': the hint itself is not greyed out', hint && parseFloat(getComputedStyle(hint).opacity) === 1);
@@ -995,18 +1042,20 @@ async function runSuite() {
     check(why + ': the disabled button points at the hint', hint && hint.id && fetchBtn()
       && (fetchBtn().getAttribute('aria-describedby') || '').split(' ').includes(hint.id), fetchBtn() && fetchBtn().outerHTML);
   };
-  await noneLinked({ encryptionAvailable: true, hasKey: false, accounts: [] }, 'no key');
+  const CONNECT = /^Connect a bank in Settings to fetch from it\.$/;
+  const LINK = /^No bank account is linked\. Link one in Settings, under Bank connection\.$/;
+  await noneLinked({ encryptionAvailable: true, hasKey: false, accounts: [] }, 'no key', CONNECT);
   await noneLinked({ encryptionAvailable: true, hasKey: true, accounts: [
     { key: 'b2/a9', label: 'Other Bank Spare', currency: 'GBP', linkedAccountId: null },
-  ] }, 'a key with nothing linked');
+  ] }, 'a key with nothing linked', LINK);
   // A link to an account deleted since is stale: there is nothing to fetch into.
   await noneLinked({ encryptionAvailable: true, hasKey: true, accounts: [
     { key: 'b2/a9', label: 'Other Bank Spare', currency: 'GBP', linkedAccountId: 99 },
-  ] }, 'linked to an account that is gone');
+  ] }, 'linked to an account that is gone', LINK);
 
   // A status that cannot be read (a corrupt key file) still shows the column, greyed.
   server.bankStatusError = 'The saved bank connection could not be read.';
-  await noneLinked(null, 'the status refused');
+  await noneLinked(null, 'the status refused', CONNECT);
   server.bankStatusError = null;
 
   // While the status loads, the fetch section is already there: no jump when it is read.
@@ -1017,7 +1066,7 @@ async function runSuite() {
   ] };
   await mount();
   g = stacked();
-  check('while the status loads, the fetch is already above the statements', !!g && g.bank.bottom <= g.st.top + 1,
+  check('while the status loads, the fetch is already under the statements', !!g && g.st.bottom <= g.bank.top + 1,
     box() && box().innerHTML.slice(0, 300));
   server.bankStatusGate = null;
   release();
@@ -1054,7 +1103,7 @@ window.__narrowTests = async () => {
     if (l && r) {
       const a = l.getBoundingClientRect(), b = r.getBoundingClientRect();
       check('narrow: the window is narrow', innerWidth < 1024, String(innerWidth));
-      check('narrow: the fetch is still above the statements', b.bottom <= a.top + 1 && Math.abs(a.left - b.left) < 2, JSON.stringify({ a, b, vw: innerWidth }));
+      check('narrow: the statements are still above the fetch', a.bottom <= b.top + 1 && Math.abs(a.left - b.left) < 2, JSON.stringify({ a, b, vw: innerWidth }));
     }
   } catch (err) { check('the narrow suite runs to the end', false, err && err.stack ? err.stack : String(err)); }
   return results;
