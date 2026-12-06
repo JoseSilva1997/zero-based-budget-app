@@ -201,7 +201,6 @@ function MonthBar({ mo, members, currency, onIncome, onSpend, onUpload }) {
       {kpis}
       <div>
         <div className="bar-head">
-          <span>Budget pacing</span>
           <span className="bar-keys">
             <span><span className="bar-dot bar-dot-spent" />Spent</span>
             <span><span className="bar-dot bar-dot-allocated" />Allocated</span>

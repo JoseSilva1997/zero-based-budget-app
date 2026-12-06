@@ -100,6 +100,14 @@ window.__runTests = async () => {
   check('no fill carries an outline',
     [...partial.querySelectorAll('.bar-region')].every((n) => !n.className.includes('is-plan')));
   check('partial draws no income mark', partial.querySelectorAll('.bar-mark-tick').length === 0);
+  // The bar only draws the three figure cards above it, so the line over it
+  // carries no name of its own ("Budget pacing" was dropped), just the key.
+  const head = partial.querySelector('.bar-head');
+  check('the bar head has no label', !partial.textContent.includes('Budget pacing') &&
+    head.children.length === 1 && head.firstElementChild.className === 'bar-keys', head.textContent);
+  check('the bar head keeps the key',
+    head.textContent.includes('Spent') && head.textContent.includes('Allocated') && !head.textContent.includes('Over'),
+    head.textContent);
 
   // Settled: nothing is left to allocate, so the plan reaches the end of the
   // track and there is no bare remainder to read.
@@ -126,6 +134,8 @@ window.__runTests = async () => {
   // pinning "left to assign" in every state would still pass everything else in
   // this case.
   check('over-allocated says over income', over.textContent.includes('over income'), over.textContent);
+  check('a breach adds Over to the key', over.querySelector('.bar-keys').textContent.includes('Over'),
+    over.querySelector('.bar-keys').textContent);
 
   // The case three fix rounds were spent getting right: income 4200,
   // allocated 3400, actual 4500. The allocation never exceeded income, so

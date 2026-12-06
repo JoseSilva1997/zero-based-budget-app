@@ -61,9 +61,10 @@
 .kpi-add { height: 30px; white-space: nowrap; border-radius: var(--radius-2xs); }
 .kpi-head .kpi-add { margin-left: auto; }
 
-/* The line above the track: its name, and what its paints stand for. */
+/* The line above the track: what its paints stand for, at the right. It has
+   no name of its own, since the bar only draws the figure cards above it. */
 .bar-head {
-  display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-6);
+  display: flex; justify-content: flex-end; align-items: baseline; gap: var(--space-6);
   margin-bottom: var(--space-4);
   font-size: var(--text-12); color: var(--muted);
 }
