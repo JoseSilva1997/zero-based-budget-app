@@ -18,10 +18,10 @@
    and it leaves the page's loudest colour to the breach alone.
    ============================================================ */
 import { Avatar, Icons } from './ui/index.js';
-import { barGeometry, barRegions, cx, fmt, monthActual, monthAllocated, monthIncome, monthLabel, monthUnallocated } from './lib/index.js';
+import { barGeometry, barRegions, cx, fmt, monthActual, monthAllocated, monthIncome, monthUnallocated } from './lib/index.js';
 
 /* Flat paints are gradients too, so every entry in the table below arrives
-   as a background-image and leaves .bar-region's own --well backing intact
+   as a background-image and leaves .bar-region's own --board backing intact
    underneath. That is what lets the fills stack: --bar-plan is a 20% wash,
    and a stack of translucent pills would show the breach red through the
    plan. */
@@ -58,41 +58,53 @@ const PAINT = {
    a fill whose end pokes out from behind means the failure. */
 const STACK = ["beyond", "overspent", "allocated", "spent"];
 
-/* One of the three figures above the bar: a dot and its name, an aside at the
-   right, the amount, and a line saying what it means. */
-function Kpi({ dot, label, pill, action, aside, value, valueClass, whole, currency, tone, foot, side, children }) {
-  const main = (
-    <>
+/* One of the three figures above the bar: a dot and its name with an aside or
+   an action at the right, the amount, and a foot saying what it means or
+   holding the card's own buttons. All three cards share the one shape, so the
+   three amounts sit on one line and read as peers. */
+function Kpi({ dot, label, action, aside, value, valueClass, currency, tone, foot, children }) {
+  return (
+    <div className={cx("kpi", tone && `is-${tone}`)}>
       <div className="kpi-head">
-        <span className="kpi-label"><span className={cx("kpi-dot", dot)} />{label}{pill && <span className="kpi-pill num">{pill}</span>}</span>
+        <span className="kpi-label"><span className={cx("kpi-dot", dot)} />{label}</span>
         {action}
         {aside && <span className="kpi-aside num">{aside}</span>}
       </div>
-      <div className={cx("kpi-value num", valueClass)}>
-        {whole
-          ? <><span className="kpi-full">{fmt(currency, value)}</span><span className="kpi-whole">{fmt(currency, value, { cents: false })}</span></>
-          : fmt(currency, value)}
+      <div className="kpi-value num">
+        <span className={valueClass}>{fmt(currency, value)}</span>
       </div>
-      <div className="kpi-sub"><span>{children}</span>{foot}</div>
-    </>
-  );
-  /* 'side' is a column of buttons down the card's right edge, beside the
-     figure rather than inside its header. */
-  return (
-    <div className={cx("kpi", tone && `is-${tone}`, side && "has-side")}>
-      {side ? <><div className="kpi-main">{main}</div><div className="kpi-side">{side}</div></> : main}
+      <div className="kpi-sub">{children}{foot}</div>
     </div>
   );
 }
 
+/* A share as a whole percentage, except that a real but tiny share says "<1"
+   rather than rounding to a 0 that reads as nothing at all. */
+const share = (part, whole) => {
+  const p = (part / whole) * 100;
+  return p > 0 && p < 1 ? "<1" : String(Math.round(p));
+};
+
 /* Income, allocation and spending, each against the one before it. 'left' is
-   the income with no job yet; below zero the plan has outgrown it. */
+   the income with no job yet; below zero the plan has outgrown it.
+
+   The Allocated card is the zero-based question, "what is left to give a job
+   to", and it answers in plain words with no colour, whatever the answer is:
+   money left to assign is ordinary (the month bar draws it hollow), and a
+   fully assigned month is the resting success, which gets no colour either.
+   The one state that earns a hue is the failure, a plan bigger than the
+   income. Before any income is in there is nothing for the plan to be bigger
+   than yet, so a month copied ahead of payday says what is planned and waits
+   instead of opening the month in red. */
 function Kpis({ mo, members = [], currency, income, alloc, actual, left, over, overspent, onIncome, onSpend, onUpload }) {
-  const balanced = !over && left < 0.005;
-  const state = over ? "over" : balanced ? "balanced" : "open";
+  const hasIncome = income > 0;
+  const state = !hasIncome ? (alloc > 0 ? "waiting" : "empty")
+    : over ? "over"
+    : left < 0.005 ? "assigned"
+    : "open";
   return (
     <div className="kpi-grid">
-      <Kpi dot="is-income" label="Total Income" valueClass="is-income" value={income} currency={currency}
+      <Kpi dot="is-income" label="Total Income" valueClass="kpi-income" value={income} currency={currency}
         action={<button type="button" className="btn btn-sm kpi-add" onClick={onIncome} aria-label="Add income" title="Add income"><Icons.plus size={14} /><span className="kpi-btn-label">Add income</span></button>}>
         {mo.incomes.length > 0 && (
           <span className="kpi-sources">
@@ -107,24 +119,27 @@ function Kpis({ mo, members = [], currency, income, alloc, actual, left, over, o
           </span>
         )}
       </Kpi>
-      <Kpi dot="is-allocated" label="Allocated" value={alloc}
-        aside={income > 0 ? <span className={cx("kpi-chip num", state === "over" && "is-over")}>{Math.round((alloc / income) * 100)}% assigned</span> : null} currency={currency} tone={state === "open" ? null : state}>
+      <Kpi dot="is-allocated" label="Allocated" value={alloc} currency={currency} tone={state === "over" ? "over" : null}
+        aside={hasIncome ? <span className={cx("kpi-chip", state === "over" && "is-over")}>{share(alloc, income)}% assigned</span> : null}>
         {state === "over" && <span className="kpi-over num"><Icons.info size={13} />{fmt(currency, -left)} over income</span>}
-        {state === "balanced" && <span className="kpi-good"><Icons.info size={13} />Perfectly balanced ({fmt(currency, 0)} left to assign)</span>}
-        {state === "open" && <span className="kpi-open num"><Icons.info size={13} />{fmt(currency, left)} unallocated</span>}
+        {state === "assigned" && <span className="kpi-note"><Icons.check size={13} />Fully assigned</span>}
+        {state === "open" && <span className="kpi-note num"><strong>{fmt(currency, left)}</strong> left to assign</span>}
+        {state === "waiting" && <span className="kpi-note num"><strong>{fmt(currency, alloc)}</strong> planned, waiting for income</span>}
       </Kpi>
-      <Kpi dot="is-spent" whole label="Actual Spent" value={actual} currency={currency}
-        side={<>
-          <button type="button" className="btn btn-sm kpi-add" onClick={onSpend} aria-label="Add spend" title="Log spending in this month"><Icons.plus size={14} /><span className="kpi-btn-label">Add spend</span></button>
-          {onUpload && (
-            <button type="button" className="btn btn-sm kpi-add" onClick={onUpload} aria-label="Import" title="Import a bank statement into this month">
-              <Icons.upload size={14} /><span className="kpi-btn-label">Import</span>
-            </button>
-          )}
-          <span className={cx("kpi-chip kpi-side-note num", overspent && "is-over")}>{alloc > 0 ? Math.round((actual / alloc) * 100) : 0}% of plan</span>
-        </>}>
-        {overspent && <span className="kpi-over num"><Icons.info size={13} />{fmt(currency, actual - alloc)} over plan</span>}
-      </Kpi>
+      <Kpi dot="is-spent" label="Actual Spent" value={actual} currency={currency}
+        aside={overspent
+          ? <span className="kpi-chip is-over">{fmt(currency, actual - alloc)} over plan</span>
+          : alloc > 0 ? <span className="kpi-chip">{share(actual, alloc)}% of plan</span> : null}
+        foot={
+          <span className="kpi-actions">
+            <button type="button" className="btn btn-sm kpi-add" onClick={onSpend} aria-label="Add spend" title="Log spending in this month"><Icons.plus size={14} /><span className="kpi-btn-label">Add spend</span></button>
+            {onUpload && (
+              <button type="button" className="btn btn-sm kpi-add" onClick={onUpload} aria-label="Import" title="Import a bank statement into this month">
+                <Icons.upload size={14} /><span className="kpi-btn-label">Import</span>
+              </button>
+            )}
+          </span>
+        } />
     </div>
   );
 }
@@ -139,14 +154,19 @@ function MonthBar({ mo, members, currency, onIncome, onSpend, onUpload }) {
       over={!g.empty && g.overAllocated} overspent={!g.empty && g.overspent} onIncome={onIncome} onSpend={onSpend} onUpload={onUpload} />
   );
 
-  if (g.empty) {
+  /* No income yet: the track stays hollow, whatever is already planned. A
+     plan with no income under it is a month waiting for payday, not a month
+     over budget, so nothing is drawn against it until the income arrives. */
+  if (g.empty || income <= 0) {
     return (
       <section className="bar-block kpi-section" aria-label="Month summary">
         {kpis}
         <div>
           <div className="bar-track" />
           <div className="bar-note">
-            Add this month's income to start allocating.
+            {alloc > 0
+              ? <>Add this month's income to cover the <span className="num">{fmt(currency, alloc)}</span> already planned.</>
+              : "Add this month's income to start allocating."}
           </div>
         </div>
       </section>

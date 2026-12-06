@@ -52,7 +52,7 @@ const tree = (id, month) => ({
 });
 window.api = {
   bootstrap: async () => ({
-    settings: { currency: '$', theme: 'obsidian', members: [], accounts: [] },
+    settings: { currency: '$', theme: 'slate', members: [], accounts: [] },
     monthList: [{ id: 1, month: '2026-09' }, { id: 2, month: '2026-10' }],
     activeMonth: '2026-10',
   }),
@@ -121,7 +121,7 @@ const novTree = () => ({
 });
 const scopeApi = {
   bootstrap: async () => ({
-    settings: { currency: '$', theme: 'obsidian', members: [], accounts: [] },
+    settings: { currency: '$', theme: 'slate', members: [], accounts: [] },
     monthList: [{ id: 1, month: '2026-09' }, { id: 2, month: '2026-10' }, { id: 3, month: '2026-11' }],
     activeMonth: '2026-11',
   }),

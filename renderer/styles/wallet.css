@@ -36,14 +36,14 @@
    Wallet's contents inside them: an identity block, the month's total beside
    it behind a hairline, and the close button pushed to the far end. */
 .wallet-head-id { display: flex; align-items: center; gap: 11px; }
-/* Not a .tile - it carries a gradient and a glow rather than a record's own
+/* Not a .tile - it is filled with the accent rather than a record's own
    tint - but it sits on the tile ladder's middle rung so it measures the same
-   as the account tiles below it. */
+   as the account tiles below it. Flat, like the brand tile: no gradient, no
+   glow. */
 .wallet-head-mark {
   width: 34px; height: 34px; border-radius: 9px;
-  background: linear-gradient(150deg, var(--accent-btn), var(--accent));
+  background: var(--accent-btn);
   color: var(--on-accent); display: grid; place-items: center;
-  box-shadow: var(--glow-sm), inset 0 1px 0 color-mix(in srgb, #fff 22%, transparent);
   flex: none;
 }
 .wallet-head-title { font-weight: 600; font-size: var(--text-16); }
@@ -100,23 +100,21 @@
   min-height: 116px;
   padding: var(--space-5) var(--space-5) var(--space-8);
   background-color: var(--raised);
-  /* The corner wash: a light source at the card's top-right, which is the one
-     piece of depth the flat silhouette gets. It is a background layer rather
-     than an overlaid box so it fades out inside the card's own corner instead
-     of at an edge of its own, and it goes accent on the selected card, so the
-     two states differ by fill as well as by edge. */
-  background-image: radial-gradient(90% 120% at 100% 0%, color-mix(in srgb, #fff 8%, transparent), transparent 60%);
+  /* Flat. The card once carried a white sheen in its top corner, and the
+     selected one a violet glow there; together they read as brushed metal
+     rather than as a household's accounts. The selected card differs by its
+     edge and by a faint accent tint in the fill. */
   border: 1px solid var(--rule-strong); border-radius: var(--radius-sm);
   color: var(--ink); box-shadow: var(--shadow-sm);
   transition: border-color .14s, background-color .14s;
 }
-.wallet-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--rule-strong)); }
+.wallet-card:hover { border-color: var(--edge-hover); }
 /* A button, so the ring stands off 3px rather than the bare 2px, per the
    focus rule in base.css. */
 .wallet-card:focus-visible { outline-offset: 3px; }
 .wallet-card.is-selected {
   border-color: var(--accent);
-  background-image: radial-gradient(90% 120% at 100% 0%, color-mix(in srgb, var(--accent) 38%, transparent), transparent 60%);
+  background-color: color-mix(in srgb, var(--accent) 8%, var(--raised));
 }
 /* The slot: 46px of the bottom hairline painted out in the card's own fill,
    so the edge reads as an opening rather than a line. */
@@ -124,6 +122,7 @@
   content: ""; position: absolute; bottom: -1px; left: 76px; width: 46px; height: 1px;
   background: var(--raised);
 }
+.wallet-card.is-selected::after { background: color-mix(in srgb, var(--accent) 8%, var(--raised)); }
 /* The cut: a half-disc of the surface BEHIND the card, laid over its bottom
    edge and carrying the card's own hairline round the arc. Drawn 1px below
    the card so it covers the border it replaces. */
@@ -134,7 +133,7 @@
   border-radius: var(--radius-pill) var(--radius-pill) 0 0;
   transition: border-color .14s;
 }
-.wallet-card:hover .wallet-card-notch { border-color: color-mix(in srgb, var(--accent) 45%, var(--rule-strong)); }
+.wallet-card:hover .wallet-card-notch { border-color: var(--edge-hover); }
 .wallet-card.is-selected .wallet-card-notch { border-color: var(--accent); }
 /* Not a .stat: a stat is a figure with a caption over it, and here the line
    above is the record's name, not a label. */
@@ -187,10 +186,15 @@
    peer of an account, not something inside one. */
 .wallet-savings-row { padding: var(--space-5) 15px; }
 
-/* ---- the unassigned warning --------------------------------------------- */
+/* ---- the unassigned warning ---------------------------------------------
+   A to-do, not an outage: the red is in the words and the icon, on a faint
+   wash with a red-tinted hairline, rather than a solid slab across the foot
+   of the sheet. */
 .wallet-unassigned {
   display: flex; align-items: center; gap: 11px;
   padding: var(--space-5) 15px; border-radius: 11px; margin-top: 14px;
-  background: var(--breach-soft); color: var(--breach-ink);
+  background: color-mix(in srgb, var(--breach) 7%, var(--board));
+  border: 1px solid color-mix(in srgb, var(--breach) 35%, var(--rule));
+  color: var(--breach-ink);
 }
 .wallet-unassigned-text { font-size: var(--text-13); font-weight: 500; }

@@ -17,44 +17,49 @@
    board. */
 .kpi-section { display: flex; flex-direction: column; gap: var(--space-7); }
 .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-6); }
+/* A card on the ordinary surface ramp. Only a failure tints one: no state of
+   a healthy month does. */
 .kpi {
-  padding: var(--space-6); border-radius: 12px; min-width: 0;
-  background: #0f0e16; border: 1px solid #1f1b2e;
+  display: flex; flex-direction: column; min-height: 156px; min-width: 0;
+  padding: var(--space-6); border-radius: 12px;
+  background: var(--raised); border: 1px solid var(--rule);
+  container-type: inline-size;
 }
-.kpi { display: flex; flex-direction: column; min-height: 156px; container-type: inline-size; }
-.kpi-label, .kpi-add { white-space: nowrap; }
-.kpi.is-over { background: rgba(244, 63, 94, 0.06); border-color: rgba(244, 63, 94, 0.25); }
-.kpi.is-balanced { background: rgba(52, 211, 153, 0.06); border-color: rgba(52, 211, 153, 0.25); }
-.kpi-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); min-height: 30px; }
-.kpi-label { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-12); font-weight: 500; color: var(--ink-2); }
+.kpi.is-over { background: color-mix(in srgb, var(--breach) 6%, var(--raised)); border-color: color-mix(in srgb, var(--breach) 40%, var(--rule)); }
+.kpi-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-height: 30px; }
+.kpi-label { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-12); font-weight: 500; color: var(--ink-2); white-space: nowrap; }
 .kpi-dot { width: 8px; height: 8px; border-radius: var(--radius-pill); flex: none; }
-.kpi-dot.is-income { background: #34d399; }
+.kpi-dot.is-income { background: var(--money-in); }
 .kpi-dot.is-spent { background: var(--accent); }
 /* Allocated is always the bar's plan colour, so the dot matches its fill and key. */
 .kpi-dot.is-allocated { background: var(--bar-plan); }
-.kpi-value.is-income { color: #34d399; }
-/* The percentage beside a figure: plain text, red when it is a breach. */
-.kpi-chip { font-size: var(--text-11); color: var(--muted); white-space: nowrap; }
-.kpi-chip.is-over { color: var(--breach-ink); }
+/* The amount. The figure rung for a figure that is the whole of its surface,
+   at the system's figure weight. */
+.kpi-value {
+  margin-top: var(--space-3);
+  font-size: var(--text-30); line-height: 1.1; font-weight: 600; letter-spacing: -0.02em;
+  color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.kpi-income { color: var(--money-in); }
+/* The aside at the top right: a share, or the overspend when there is one. */
+.kpi-aside { font-size: var(--text-11); white-space: nowrap; }
+.kpi-chip { color: var(--muted); }
+.kpi-chip.is-over { color: var(--breach-ink); font-weight: 600; }
+/* The foot, on the card's bottom edge so it lines up across all three. */
+.kpi-sub {
+  margin-top: auto; padding-top: var(--space-5);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  min-height: 30px; font-size: var(--text-12); color: var(--muted);
+}
 .kpi-sub svg { flex: none; }
-.kpi-over, .kpi-good, .kpi-open { display: inline-flex; align-items: center; gap: var(--space-2); }
-.kpi-aside { font-size: var(--text-11); color: var(--muted); }
-.kpi-value { margin-top: var(--space-2); font-size: clamp(26px, 2.6vw, 38px); line-height: 1.1; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
-.kpi-sub { margin-top: auto; padding-top: var(--space-1); /* the card's bottom edge, so it lines up across cards */ display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); font-size: var(--text-12); color: var(--muted); }
-.kpi.has-side { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-5); }
-.kpi-main { min-width: 0; align-self: stretch; display: flex; flex-direction: column; }
-.kpi-side { display: flex; flex-direction: column; gap: var(--space-3); align-self: stretch; }
-.kpi-side .btn { justify-content: flex-start; margin-left: 0; }
-/* The icon stays at the left; the label centres in the space that is left. */
-.kpi-btn-label { flex: 1; text-align: center; }
-.kpi-side-note { align-self: flex-end; margin-top: auto; }
-.kpi-sources { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
-.kpi-source { display: inline-flex; }
-.kpi-add { height: 30px; margin-left: auto; background: #181b26; border-color: #2a2d3d; border-radius: var(--radius-2xs); }
-.kpi-sub strong { font-weight: 600; color: var(--ink); }
+.kpi-note, .kpi-over { display: inline-flex; align-items: center; gap: var(--space-2); }
+.kpi-note strong { font-weight: 600; color: var(--ink); }
 .kpi-over { font-weight: 500; color: var(--breach-ink); }
-.kpi-good { font-weight: 500; color: #34d399; }
-.kpi-open { font-weight: 500; color: #fcd34d; }
+.kpi-sources { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.kpi-source { display: inline-flex; }
+.kpi-actions { display: flex; gap: var(--space-3); margin-left: auto; }
+.kpi-add { height: 30px; white-space: nowrap; border-radius: var(--radius-2xs); }
+.kpi-head .kpi-add { margin-left: auto; }
 
 /* The line above the track: its name, and what its paints stand for. */
 .bar-head {
@@ -94,15 +99,15 @@
      from here so the two can never drift apart, and the clip is only a
      backstop for a fill that reaches the track's own end. */
   border-radius: 17px;
-  background: var(--well);
+  background: var(--board);
   overflow: hidden;
   /* Isolates the region transitions (width, see MonthBar.jsx) from the rest
      of the page. */
   contain: layout paint;
 }
-/* The vessel outline. The track is drawn, not merely implied: --well is
-   within a percent of --board, so without this an unallocated month renders
-   as a fill floating in nothing.
+/* The vessel outline. The track is drawn, not merely implied: it is filled
+   with --board, the canvas's own colour, so without this an unallocated month
+   renders as a fill floating in nothing.
 
    --rule, not --rule-strong. The fills start at the left edge and end in a
    cap, so the outline's job is to describe the vessel, not to measure it, and
@@ -135,7 +140,7 @@
 /* Where spending or the plan turns into a breach: the fill before it ends
    flat, and a thin gap parts it from the red. */
 .bar-region.is-cut { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.bar-cut { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; z-index: 1; background: var(--well); }
+.bar-cut { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; z-index: 1; background: var(--board); }
 /* The fills are fills: no border, no ring, nothing that touches the outline
    above. They stack from the track's left edge rather than tiling across it
    (see MonthBar.jsx), which means each one has to be opaque or the fill
@@ -150,7 +155,7 @@
    above .bar-wrap in MonthBar.jsx. */
 .bar-region {
   position: absolute; top: 0; bottom: 0; left: 0;
-  background-color: var(--well);
+  background-color: var(--board);
   border-radius: inherit;
   transition: width .35s ease;
 }
@@ -180,15 +185,11 @@
 .bar-mark-tick::before { top: 0; }
 .bar-mark-tick::after { bottom: 0; }
 
-/* The whole-number form of a figure, for a card too narrow to show the cents. */
-.kpi-whole { display: none; }
-
-/* A narrow card: the buttons keep their icons and lose their words, so the
-   title, the figure and the buttons all still fit side by side. */
-@container (max-width: 320px) {
+/* A narrow card, under the app's 1024px tier or at deep zoom: the buttons
+   keep their icons and lose their words, so the name, the figure and the
+   buttons still fit side by side. At the default 1280px window every card is
+   wider than this and the words stay. */
+@container (max-width: 210px) {
   .kpi-btn-label { display: none; }
-  .kpi-full { display: none; }
-  .kpi-whole { display: inline; }
-  .kpi .kpi-add, .kpi .kpi-side .btn { width: 30px; padding: 0; justify-content: center; margin-left: auto; }
-  .kpi-side { align-items: flex-end; }
+  .kpi .kpi-add { width: 30px; padding: 0; justify-content: center; }
 }

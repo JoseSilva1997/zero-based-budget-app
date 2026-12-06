@@ -123,7 +123,7 @@ window.__runTests = async () => {
   check('over-allocated fills all start at the track edge', anchored(over));
   check('over-allocated fills nest', nested(over), widths(over).join(' | '));
   // The mark paints; the copy has to say why. Without this, a regression
-  // pinning "unallocated" in every state would still pass everything else in
+  // pinning "left to assign" in every state would still pass everything else in
   // this case.
   check('over-allocated says over income', over.textContent.includes('over income'), over.textContent);
 
@@ -136,8 +136,8 @@ window.__runTests = async () => {
   const beyond = mount(month(3400, 4500, 4200));
   await tick();
   check('beyond-but-not-over-allocated draws the income mark', beyond.querySelectorAll('.bar-mark-tick').length === 1);
-  check('beyond-but-not-over-allocated still says unallocated, and over plan',
-    beyond.textContent.includes('unallocated') && !beyond.textContent.includes('over income') && beyond.textContent.includes('over plan'),
+  check('beyond-but-not-over-allocated still says left to assign, and over plan',
+    beyond.textContent.includes('left to assign') && !beyond.textContent.includes('over income') && beyond.textContent.includes('over plan'),
     beyond.textContent);
   // Both breach spans are live here (the overspend clears the plan and then
   // clears income too), and stacking them is what makes them read as one
@@ -162,6 +162,22 @@ window.__runTests = async () => {
   await tick();
   check('empty paints no regions', paints(empty).length === 0);
   check('empty invites income', empty.textContent.includes("Add this month's income"), empty.textContent);
+  // A blank month is not a balanced one. Zero income less zero planned is
+  // zero left, which once read as "balanced" and congratulated every empty
+  // month.
+  check('empty does not call itself assigned', !empty.textContent.includes('Fully assigned'), empty.textContent);
+
+  // Every penny of the income has a job: the resting success, said in words.
+  check('settled says fully assigned', settled.textContent.includes('Fully assigned'), settled.textContent);
+
+  // A structure copied ahead of payday: a plan and no income. Nothing for the
+  // plan to be bigger than yet, so no red and no fills, just the hollow track
+  // and what is planned.
+  const waiting = mount(month(2000, 0, 0));
+  await tick();
+  check('waiting paints no regions', paints(waiting).length === 0, paints(waiting).join(' | '));
+  check('waiting is not over income', !waiting.textContent.includes('over income'), waiting.textContent);
+  check('waiting says what is planned', waiting.textContent.includes('waiting for income'), waiting.textContent);
 
   // The bar itself must not be announced: every figure it encodes is text
   // beside it. aria-hidden now sits on .bar-wrap, since the mark's tick is

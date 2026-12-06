@@ -155,7 +155,7 @@ const review = () => ({
 
 window.api = {
   bootstrap: async () => ({
-    settings: { currency: '£', theme: 'obsidian', members: [], accounts: server.accounts },
+    settings: { currency: '£', theme: 'slate', members: [], accounts: server.accounts },
     monthList: [{ id: 1, month: '2026-10' }],
     activeMonth: '2026-10',
   }),
@@ -1079,7 +1079,7 @@ app.whenReady().then(async () => {
     fs.writeFileSync(
       path.join(outDir, 'index.html'),
       // The app's real stylesheet, so the layout checks read real boxes.
-      `<!DOCTYPE html><html data-theme="obsidian"><head><meta charset="utf-8"><link rel="stylesheet" href="${require('url').pathToFileURL(path.join(root, 'renderer/app.css')).href}"></head>` +
+      `<!DOCTYPE html><html data-theme="slate"><head><meta charset="utf-8"><link rel="stylesheet" href="${require('url').pathToFileURL(path.join(root, 'renderer/app.css')).href}"></head>` +
         '<body><div id="root"></div><script src="suite.js"></script></body></html>',
       'utf8'
     );

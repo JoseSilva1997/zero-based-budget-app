@@ -208,7 +208,7 @@ app.whenReady().then(async () => {
     });
     fs.writeFileSync(
       path.join(outDir, 'index.html'),
-      `<!DOCTYPE html><html data-theme="obsidian"><head><link rel="stylesheet" href="${pathToFileURL(path.join(root, 'renderer', 'app.css')).href}"></head>` +
+      `<!DOCTYPE html><html data-theme="slate"><head><link rel="stylesheet" href="${pathToFileURL(path.join(root, 'renderer', 'app.css')).href}"></head>` +
         '<body><div id="root"></div><script src="suite.js"></script></body></html>',
       'utf8'
     );

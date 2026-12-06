@@ -50,7 +50,7 @@ const settle = async () => { for (let i = 0; i < 8; i++) await tick(); };
 const fakeApi = (withBank) => ({
   bootstrap: async () => ({
     settings: {
-      currency: '£', theme: 'obsidian', autoBackup: 'off', lastBackup: null,
+      currency: '£', theme: 'slate', autoBackup: 'off', lastBackup: null,
       members: [{ id: 'm1', name: 'Robin', color: '#2fbf87' }, { id: 'm2', name: 'Kit', color: '#5b8def' }],
       accounts: [{ id: 1, name: 'Daily pot', type: 'main', owner: null, color: '#5b8def' }],
     },
@@ -196,7 +196,7 @@ const SHELL_API = /* js */ `
 let menu = null;
 window.api = {
   bootstrap: async () => ({
-    settings: { currency: '£', theme: 'obsidian', autoBackup: 'off', lastBackup: null,
+    settings: { currency: '£', theme: 'slate', autoBackup: 'off', lastBackup: null,
       members: [{ id: 'm1', name: 'Robin', color: '#2fbf87' }], accounts: [] },
     monthList: [{ id: 1, month: '2026-11' }],
     activeMonth: '2026-11',

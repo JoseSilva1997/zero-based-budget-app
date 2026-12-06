@@ -116,10 +116,7 @@
   box-shadow: none;
   transition: box-shadow .15s, border-color .15s;
 }
-.theme-card.is-on {
-  border: 2px solid var(--accent);
-  box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 25%, transparent);
-}
+.theme-card.is-on { border: 2px solid var(--accent); box-shadow: var(--shadow-sm); }
 /* The active card's name is the bright one; the others dim with their whole
    card, so the eye lands where the ring is. */
 .theme-card-name { font-size: var(--text-13); font-weight: 500; color: rgba(255,255,255,0.55); }

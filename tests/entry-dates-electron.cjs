@@ -117,7 +117,7 @@ const tree = (id) => ({
 });
 window.api = {
   bootstrap: async () => ({
-    settings: { currency: '$', theme: 'obsidian', members: [], accounts: [] },
+    settings: { currency: '$', theme: 'slate', members: [], accounts: [] },
     monthList: [{ id: 1, month: '2026-11' }, { id: 2, month: '2027-01' }],
     activeMonth: '2026-11',
   }),

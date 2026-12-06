@@ -1,6 +1,6 @@
 # Feature: Month Budget
 
-**Changes:** [the Month Budget redesign](../key-decisions/2026-12-06-month-budget-redesign_decisions.md)
+**Changes:** [the Month Budget redesign](../key-decisions/2026-12-06-month-budget-redesign_decisions.md), [the slate palette and quieter figure cards](../key-decisions/2026-12-06-slate-palette_decisions.md)
 
 ## Context
 
@@ -10,12 +10,12 @@ Month Budget is the working screen: one month's income, the groups and categorie
 
 - **Month switcher.** Previous and next arrows either side of the year and a three-letter month ("Nov"). The block has a fixed minimum width, so it never changes size as the month name changes. Beside it, **From … to …** shows the first and last day the month counts, as two date pickers showing day and month. They are saved per month. Left unset, the start is the day after the previous month's last counted day and the end is the month's last Friday (computed in `monthPeriod`, `database/repositories/months.ts`; only a date the user picked is stored).
 - **Top bar buttons.** **Wallet**, **Delete month** (only while more than one month exists; same confirmation as before) and **New month**.
-- **Three figures**, each a card with a title, a figure and a line under it, titles level along the top:
-  - **Total Income**, in green, with an avatar per income entry under the figure (hover for who, source and amount) and an **Add income** button.
-  - **Allocated**, with a "N% assigned" figure (red when the plan exceeds income) and a line saying what is unallocated, balanced or over income.
-  - **Actual Spent**, with **Add spend** and **Import** buttons stacked at the right, "X% of plan" at the bottom right (red when over plan) and, when over plan, an "over plan" line. Its figure drops its pence in a narrow card.
-  A card narrower than 320px keeps its buttons as icons only. A card turns red- or green-tinted when its plan is over income or balanced.
-- **The budget bar** under the figures: spent, allocated and over, drawn as stacked pills with a small gap between fill and edge, a 3px gap where the red begins, and a tick at the income mark.
+- **Three figures**, each a card with the same shape: a title row (a dot, the name, and a note or a button at the right), the figure with its pence, and a foot along the card's bottom edge.
+  - **Total Income**, in green, with an **Add income** button at the top right and an avatar per income entry in the foot (hover for who, source and amount).
+  - **Allocated**, with "N% assigned" at the top right ("<1%" for a real share that would round to 0) and a foot that says, in plain words and no colour, "**$X** left to assign", "Fully assigned", or before any income "**$X** planned, waiting for income". Only "**$X** over income" is red, and only then is the card tinted.
+  - **Actual Spent**, with "N% of plan" at the top right, or "**$X** over plan" in red, and **Add spend** and **Import** in the foot.
+  The buttons keep their words at every window size; a card narrower than 210px (only reached by zooming in) shows them as icons.
+- **The budget bar** under the figures: spent, allocated and over, drawn as stacked pills with a small gap between fill and edge, a 3px gap where the red begins, and a tick at the income mark. Until the month has income the bar is an empty outline with a line under it asking for the income (and naming what is already planned), so a month copied before payday is never shown as over.
 - **Allocations.** The heading row holds **Add group** at the far right; clicking it swaps the button for a name field and a second **Add group** button. Groups are shown in two columns that are independent of each other (opening a card moves only the cards below it in its own column); the order runs down the left column and on down the right. Below 1200px wide the columns stack.
   - **A group card** has a drag handle, an expand arrow, an icon in a coloured tile (chosen from 40 icons in 12 colours; stored with the group), its name with a small bar under it, and at the right its spent figure over its allocated figure, with the savings, delete and move buttons stacked beside them. Opening and closing the card slides smoothly.
   - **Over budget** a group's header and its card edge turn red; a savings group has a green edge and a lit savings button; an over-budget savings group shows red.
@@ -34,4 +34,5 @@ Month Budget is the working screen: one month's income, the groups and categorie
 
 | Date | Change |
 |---|---|
+| 2026-12-06 | The app moves to the slate palette (see [DESIGN.md](../../DESIGN.md)). The figure cards share one shape, keep their button labels and pence at the default window, and drop the amber "unallocated" line and the green "Perfectly balanced" card (which also showed on empty months) for plain "left to assign" and "Fully assigned". A month with a plan but no income waits instead of turning red. |
 | 2026-12-06 | The screen as described above: the month's counting period (migration 13), group icons (migration 14), three figure cards with the bar, Income and Add spend as panels, two independent group columns with swap on drop, a savings group marked green, a stacked figure and button column in rows, smooth open and close. The old Income section, Quick entry card and Difference column are gone. |

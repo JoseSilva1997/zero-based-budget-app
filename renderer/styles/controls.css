@@ -6,7 +6,7 @@
 /* Buttons. The resting border is --rule-strong, not --rule: a secondary
    button's fill is only 1.17:1 against the page background, so the border is
    the whole of what says "this is a control", and 1.4.11 asks 3:1 of it.
-   Hover then moves to an accent-tinted edge, matching .wallet-btn. */
+   Hover brightens the edge toward the ink, matching .wallet-btn. */
 .btn {
   display: inline-flex; align-items: center; gap: 7px; justify-content: center;
   padding: 9px 15px; border-radius: var(--radius-sm); font-size: var(--text-13); font-weight: 500;
@@ -14,13 +14,15 @@
   box-shadow: var(--shadow-sm);
   transition: color .14s, background-color .14s, border-color .14s, box-shadow .14s, transform .14s;
 }
-.btn:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--rule-strong)); transform: translateY(-1px); box-shadow: var(--shadow-md); }
+.btn:hover { border-color: var(--edge-hover); transform: translateY(-1px); box-shadow: var(--shadow-md); }
 .btn:active { transform: translateY(0); }
 /* Flat, not a gradient: a gradient's light end drops the label under AA in a
-   quarter of the theme/accent pairs. Depth comes from the inset highlight and
-   the accent glow, and hover brightens the glow rather than the fill. */
-.btn-primary { background: var(--accent-btn); color: var(--on-accent); border-color: transparent; box-shadow: var(--glow-sm), inset 0 1px 0 color-mix(in srgb, #fff 18%, transparent); font-weight: 600; }
-.btn-primary:hover { box-shadow: var(--glow-md), inset 0 1px 0 color-mix(in srgb, #fff 26%, transparent); }
+   quarter of the theme/accent pairs. No glow either: the fill is the whole of
+   what makes it primary, and a halo of violet under it is the accent spent
+   twice. Depth is the ordinary shadow plus a faint top highlight; hover lifts
+   the fill a step toward the plain accent. */
+.btn-primary { background: var(--accent-btn); color: var(--on-accent); border-color: transparent; box-shadow: var(--shadow-sm), inset 0 1px 0 color-mix(in srgb, #fff 12%, transparent); font-weight: 600; }
+.btn-primary:hover { background: color-mix(in srgb, var(--accent) 35%, var(--accent-btn)); border-color: transparent; box-shadow: var(--shadow-md), inset 0 1px 0 color-mix(in srgb, #fff 16%, transparent); }
 .btn-ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--ink-2); }
 .btn-ghost:hover { background: var(--well); box-shadow: none; color: var(--ink); }
 /* A .btn-ghost that rests a rung quieter than the class's own --ink-2: the
@@ -202,12 +204,12 @@ select.btn optgroup, select.tinput optgroup, select.sel optgroup {
   font-size: var(--text-12); color: var(--ink-2);
 }
 .minput:hover { background: var(--well); border-color: var(--rule); }
-.minput:focus { outline: none; background: var(--raised); border-color: var(--accent); box-shadow: var(--ring); }
+.minput:focus { outline: none; background: var(--well); border-color: var(--focus); box-shadow: var(--ring); }
 /* A money field holding a value the parser refused. Declared AFTER :focus on
    purpose: the two have equal specificity, and the refusal has to survive the
    field still being focused - which it always is, because a refused commit
-   keeps the field open. The ring goes with the accent border, since a red edge
-   plus a violet halo reads as two states at once. */
+   keeps the field open. The ring goes with the focus border, since a red edge
+   plus a second ring reads as two states at once. */
 .minput.is-invalid { border-color: var(--breach); box-shadow: none; }
 .tinput {
   border: 1px solid transparent; background: transparent; color: var(--ink);
@@ -220,7 +222,7 @@ select.btn optgroup, select.tinput optgroup, select.sel optgroup {
 .autosize > .autosize-ghost { grid-area: 1 / 1; visibility: hidden; white-space: pre; overflow: hidden; width: auto; height: 0; }
 .autosize > input { grid-area: 1 / 1; width: 0; min-width: 100%; }
 .tinput:hover { background: var(--well); border-color: var(--rule); }
-.tinput:focus { outline: none; background: var(--raised); border-color: var(--accent); box-shadow: var(--ring); }
+.tinput:focus { outline: none; background: var(--well); border-color: var(--focus); box-shadow: var(--ring); }
 
 /* The positioning context a money field's chip hangs off. It is the field's own
    wrapper rather than the row, so the chip tracks the field it belongs to even
@@ -262,7 +264,10 @@ select.btn optgroup, select.tinput optgroup, select.sel optgroup {
 /* Mini progress bar (an item's actual against its allocation). The track clips,
    so the fill can be a full-width box scaled down rather than a narrow one -
    see the scaleX note in MiniBar. */
-.mini-bar { height: 5px; border-radius: var(--radius-pill); background: var(--well); overflow: hidden; width: 100%; }
+/* The track is a hairline grade rather than --well: a bar sits on cards,
+   on the group header band and inside wells, and --well vanishes on two of
+   those three. */
+.mini-bar { height: 5px; border-radius: var(--radius-pill); background: var(--rule-faint); overflow: hidden; width: 100%; }
 .mini-bar-fill {
   height: 100%; width: 100%; transform-origin: left;
   background: var(--accent); transition: transform .3s ease;

@@ -41,6 +41,7 @@ New to the codebase? Read the **feature** docs first; they explain a whole featu
 | 2026-12-01 | Where a bank account's own name is kept | Bank connection | [decisions](key-decisions/2026-12-01-bank-account-names_decisions.md) |
 | 2026-12-06 | The Month Budget redesign | Month Budget, Upload transactions | [decisions](key-decisions/2026-12-06-month-budget-redesign_decisions.md) |
 | 2026-12-06 | Several bank accounts into one account | Bank connection | [decisions](key-decisions/2026-12-06-bank-account-pots_decisions.md) |
+| 2026-12-06 | The slate palette and quieter figure cards | Month Budget, every screen | [decisions](key-decisions/2026-12-06-slate-palette_decisions.md) |
 
 ### Pull requests (until 2026-10-30)
 

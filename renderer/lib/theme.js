@@ -4,7 +4,7 @@
    A theme is one complete palette: background, ink, rules and accent together.
    There is no separate accent axis. Adding a theme is exactly two edits:
 
-     1. a [data-theme="<id>"] block in renderer/app.css (copy the obsidian one,
+     1. a [data-theme="<id>"] block in renderer/app.css (copy the slate one,
         which is written to be the template, and honour the THEME CONTRACT
         documented at the top of that file);
      2. an entry below, whose id matches that block's selector.
@@ -24,7 +24,7 @@
  * token. Keep it in step with --board in the CSS block.
  */
 export const BUDGET_THEMES = [
-  { id: "obsidian", label: "Obsidian", bg: "#000000" },
+  { id: "slate", label: "Slate", bg: "#0c0e14" },
 ];
 
 export const THEME_IDS = BUDGET_THEMES.map((t) => t.id);

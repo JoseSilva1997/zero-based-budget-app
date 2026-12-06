@@ -15,13 +15,9 @@
   width: min(480px, 100vw); max-height: 100vh; height: 100vh;
   border-width: 0 0 0 1px; border-radius: var(--radius-lg) 0 0 var(--radius-lg);
   animation: qe-slide .22s ease;
-  /* The new surfaces, for everything inside the drawer. */
-  --board: #13161f;
-  --raised: #13161f;
-  --well: #1b1e2b;
-  --rule: #272238;
-  --rule-faint: #222534;
-  --rule-strong: #33364a;
+  /* A drawer is one surface, so its board is the card colour: the fields
+     and the recap sit straight on it. */
+  --board: var(--raised);
 }
 @keyframes qe-slide { from { transform: translateX(40px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .sheet.quick-sheet { animation: none; } }

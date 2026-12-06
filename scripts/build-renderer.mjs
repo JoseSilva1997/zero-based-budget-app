@@ -35,7 +35,7 @@ const outDir = join(rendererDir, 'dist');
    main.jsx overwrites the attribute with the persisted choice; keep this value
    in step with DEFAULT_THEME_ID in renderer/lib/theme.js. */
 const HTML = `<!DOCTYPE html>
-<html lang="en" data-theme="obsidian">
+<html lang="en" data-theme="slate">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />

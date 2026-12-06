@@ -31,7 +31,7 @@
 }
 
 /* Modal */
-.modal-veil { position: fixed; inset: 0; background: rgba(0,0,0,0.62); backdrop-filter: blur(4px); display: grid; place-items: center; z-index: 60; animation: veil .18s ease; }
+.modal-veil { position: fixed; inset: 0; background: rgba(0,0,0,0.5); backdrop-filter: blur(3px); display: grid; place-items: center; z-index: 60; animation: veil .18s ease; }
 @keyframes veil { from { opacity: 0; } }
 .modal { background: var(--raised); border: 1px solid var(--rule); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); width: 460px; max-width: calc(100vw - 40px); padding: 26px; animation: pop .22s; }
 /* The curve lives on the keyframe rather than on each caller, so every user of
@@ -55,7 +55,7 @@
 
    It takes the modal's `pop` rather than a keyframe of its own: a centred
    surface arriving from an edge would travel further than it settles. */
-.sheet-veil { position: fixed; inset: 0; background: rgba(0,0,0,0.62); backdrop-filter: blur(4px); display: grid; place-items: center; z-index: 70; animation: veil .2s ease; }
+.sheet-veil { position: fixed; inset: 0; background: rgba(0,0,0,0.5); backdrop-filter: blur(3px); display: grid; place-items: center; z-index: 70; animation: veil .2s ease; }
 /* Centred by the veil's own grid rather than by margins, so the height can
    stay auto: a sheet with two wallets in it is as tall as two wallets, and
    only a sheet with more than a screenful takes the cap and scrolls. */

@@ -183,7 +183,7 @@
 
 /* ---- editing ---- */
 .dash-card.is-editing { cursor: grab; border-color: var(--rule); }
-.dash-card.is-editing:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dash-card.is-editing:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .dash-card.is-editing .dash-card-btn { opacity: 1; }
 .dash-card.is-dragging { opacity: .45; }
 .dash-cards.is-dragging, .dash-cards.is-dragging .dash-card { cursor: grabbing; }
