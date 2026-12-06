@@ -380,12 +380,13 @@ function ItemRow({ item, group, currency, dispatch, month, accounts, open, onTog
             <AccountSelect value={item.account} accounts={accounts} label={`Funding account for ${item.name}`} onChange={(a) => dispatch({ type: "setItemAccount", month, groupId: group.id, itemId: item.id, account: a })} />
           </div>
           <div className="group-name-col">
-            {/* The title is on the wrapper because the field itself is an input:
-                it cannot ellipsis, so the full name has to be reachable some
-                other way (hover here, or scroll inside the field). Its second
-                line says what nothing on the row does: the name is the
-                category's, so a rename reaches every month, or asks first
-                when earlier months have it. */}
+            {/* The field is as wide as the name, up to the figures, and past
+                that ends in an ellipsis. The title is on the wrapper, so the
+                full name is still reachable by hover as well as by scrolling
+                inside the focused field. The title's second line says what
+                nothing on the row does: the name is the category's, so a
+                rename reaches every month, or asks first when earlier months
+                have it. */}
             <div className="item-name-line">
               <span title={`${item.name}\n${item.inEarlierMonths ? "Renaming it asks whether earlier months change too" : "Renaming it renames it in every month"}`} className="item-name-wrap">
                 <TextInline key={nameKey} value={item.name} col="itemName" label="Item name" className="item-name-input group-name-input"
@@ -659,7 +660,7 @@ function GroupCard({ group, groups, currency, dispatch, month, accounts, drag })
           <div className="group-name-col">
             <div className="group-name-line">
               <span title={group.name} className="group-name-wrap">
-                <TextInline value={group.name} col="groupName" label="Group name" onCommit={(v) => dispatch({ type: "renameGroup", month, groupId: group.id, name: v })} className="group-name-input" />
+                <TextInline value={group.name} col="groupName" label="Group name" onCommit={(v) => dispatch({ type: "renameGroup", month, groupId: group.id, name: v })} className="group-name-input" autosize />
               </span>
             </div>
             <div className="group-bar"><MiniBar actual={actual} allocated={alloc} /></div>

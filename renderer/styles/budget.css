@@ -5,9 +5,9 @@
    ============================================================ */
 
 /* ---- the budget grid recipe ----------------------------------------------
-   Four call sites draw the same table: the item row,
-   the group header, and the two rows inside an opened item's entry tray. The
-   table's geometry is stated once, here.
+   Two call sites draw the same table: the item row and the group header.
+   The two rows inside an opened item's entry tray share its gap but keep a
+   template of their own. The table's geometry is stated once, here.
 
    What differs between the four stays with each variant below rather than
    being forced into this rule: the paddings are not the same, and the entry rows
@@ -119,9 +119,10 @@
 .item-spend-amt { font-size: var(--text-16); font-weight: 700; }
 .item-spend-amt.is-over { color: var(--breach-ink); }
 /* An item's money, as a group's: actual on top, brighter and bigger, and the
-   allocated field quietly under it, both ending where the Actual column
-   does. */
-.item-money { grid-column: span 2; display: flex; flex-direction: column; align-items: flex-end; min-width: 0; }
+   allocated field quietly under it, both ending where the figures column
+   does. The column is as wide as the figures, so the name has the room up to
+   them. */
+.item-money { display: flex; flex-direction: column; align-items: flex-end; min-width: 0; }
 .item-money .item-spend-btn { padding-top: 1px; padding-bottom: 1px; }
 .item-money .field-wrap { width: 120px; justify-content: flex-end; }
 .item-money .minput { font-size: var(--text-12); color: var(--muted); padding: 1px 9px; }
@@ -225,7 +226,9 @@
 .group-name-cell { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .group-toggle { flex: none; transition: transform .18s; }
 .group-toggle.is-collapsed { transform: rotate(-90deg); }
-.group-name-wrap { display: flex; flex: 1 1 auto; min-width: 0; }
+/* As wide as the name, not the cell: the field sizes to its text (TextInline
+   autosize) and only shrinks, into an ellipsis, once the figures stop it. */
+.group-name-wrap { display: flex; flex: 0 1 auto; min-width: 0; }
 .group-name-input { font-weight: 600; font-size: var(--text-15); min-width: 0; }
 /* Close to its icon. */
 .group-name-cell .group-icon-btn + .group-name-col { margin-left: calc(-1 * var(--space-1)); }
@@ -251,10 +254,10 @@
 .group-icon-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; padding-bottom: var(--space-2); }
 .icon-btn.group-icon-choice { width: 100%; aspect-ratio: 1; display: grid; place-items: center; padding: 0; }
 .group-icon-choice.is-on { background: var(--well); box-shadow: inset 0 0 0 1px var(--rule-strong); }
-/* A group's two totals in one cell, ending where the Actual column does:
+/* A group's two totals in one cell, ending where the figures column does:
    actual on top, the brighter and bigger, and the plan quietly under it. Over
    budget, the breach owns the actual figure. */
-.group-money { grid-column: span 2; text-align: right; padding-right: 9px; line-height: 1.3; }
+.group-money { text-align: right; padding-right: 9px; line-height: 1.3; }
 .group-actual { font-size: var(--text-16); font-weight: 700; color: var(--ink); }
 .group-actual.is-over { color: var(--breach-ink); }
 .group-alloc { font-size: var(--text-12); font-weight: 500; color: var(--muted); }

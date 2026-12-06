@@ -303,7 +303,7 @@ Both faces are bundled as woff2 and subset, never fetched: the app makes no outb
 
 **The canvas** scrolls independently, capped at `--maxw` (1440px) and centred, with 30px 38px 80px of padding. The cap exists only so an ultra-wide monitor does not stretch table rows to arm's length; at the app's default 1280px window it never engages. Content spans the window rather than sitting in a narrow well.
 
-**The budget grid** is stated once, as `--budget-cols` (`1fr 66px 66px 32px`), and the groups are laid out as two independent columns of group cards, which stack into one below 1200px. Rows are `--row-h` (50px) minimum, padded 7px 8px with a 10px gap.
+**The budget grid** is stated once, as `--budget-cols` (`minmax(0, 1fr) auto 32px`: the name, the figures as wide as they are, the row actions), and the groups are laid out as two independent columns of group cards, which stack into one below 1200px. Rows are `--row-h` (50px) minimum, padded 7px 8px with a 10px gap.
 
 **The spacing scale** steps 4, 6, 8, 10, 12, 16, 22, 30, widening as it grows, because a 2px difference is real between a chip's padding and a row's and invisible between two block gaps. `--gap` (16px) is deliberately not merged with the 16px rung: one names a role, the other names a length.
 
@@ -426,7 +426,7 @@ Transitions are short and property-scoped: 120-140ms on state (colour, backgroun
 
 ### Named Rules
 
-**The Quiet Until Engaged Rule.** Controls rest as quietly as they can and answer only when touched. Fields look like plain text until hovered, row actions are invisible and unreachable until the row is hovered or focused (`pointer-events` as well as opacity, or a delete button is focusable while invisible), and the accent arrives on the object being worked on and leaves with it.
+**The Quiet Until Engaged Rule.** Controls rest as quietly as they can and answer only when touched. Fields look like plain text until hovered, row actions are invisible and unreachable until the row is hovered or focused (`pointer-events` as well as opacity, or a delete button is focusable while invisible), and the accent arrives on the object being worked on and leaves with it. One exception, by the owner's choice: Month Budget's group and item rows keep their actions (savings, delete, move) always in view, stacked beside the figures (`.row-actions-column` in `renderer/styles/budget.css`); every other list keeps its row actions quiet until engaged.
 
 **The Second Channel Rule.** Colour is never the only signal. A mini bar that is over budget takes a diagonal hatch as well as the breach red, an expiring toast drains an edge while an error carries none, a settled difference chip changes texture rather than hue, and every bar carries an accessible name saying in words what it draws.
 

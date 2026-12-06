@@ -179,10 +179,11 @@
      length. At the app's default 1280px window it never engages. */
   --maxw: 1440px;
 
-  /* The budget grid, in one place, because five call sites draw it: the column
-     header and the four row shapes (item, group, entry, add-entry). Callers
-     pair it with gap: 10 and padding: 7px 8px. */
-  --budget-cols: 1fr 66px 66px 32px;
+  /* The budget grid, in one place: a group header and an item row draw it.
+     The name, the figures (actual over allocated, as wide as they are), and
+     the row actions. The figures take only their own width, so the name has
+     the rest of the row up to them. */
+  --budget-cols: minmax(0, 1fr) auto 32px;
 }
 
 /* ============================================================

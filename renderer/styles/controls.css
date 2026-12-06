@@ -218,9 +218,11 @@ select.btn optgroup, select.tinput optgroup, select.sel optgroup {
 }
 .autosize { display: inline-grid; min-width: 0; max-width: 100%; }
 /* The ghost sets the cell's width from the text; the field fills it without
-   adding a width of its own, so the cell can also shrink below the text. */
+   adding a width of its own, so the cell can also shrink below the text. Cut
+   short, the field ends in an ellipsis rather than a letter sliced through;
+   focused, it scrolls its full text as any field does. */
 .autosize > .autosize-ghost { grid-area: 1 / 1; visibility: hidden; white-space: pre; overflow: hidden; width: auto; height: 0; }
-.autosize > input { grid-area: 1 / 1; width: 0; min-width: 100%; }
+.autosize > input { grid-area: 1 / 1; width: 0; min-width: 100%; text-overflow: ellipsis; }
 .tinput:hover { background: var(--well); border-color: var(--rule); }
 .tinput:focus { outline: none; background: var(--well); border-color: var(--focus); box-shadow: var(--ring); }
 
