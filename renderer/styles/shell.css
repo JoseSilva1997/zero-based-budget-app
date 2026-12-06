@@ -248,8 +248,10 @@ button.brand-mark:hover .brand-mark-chev, button.brand-mark:focus-visible .brand
 .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-5) var(--gap); margin-bottom: 42px; }
 /* Its width never changes from month to month, so nothing beside or inside it
    shifts while stepping through: the title and the two date buttons are each
-   wider than their longest text, and the nav as a whole than all of them. */
-.month-nav { display: flex; align-items: center; gap: var(--space-4); min-width: 500px; flex: none; }
+   wider than their longest text. No min-width on top of that: the parts
+   already fix it, the right-hand pair is pinned right by space-between, and a
+   padded 500px was what wrapped the bar onto two rows at a 1100px window. */
+.month-nav { display: flex; align-items: center; gap: var(--space-4); flex: none; }
 .month-switch, .month-period { display: flex; align-items: center; }
 .month-switch { gap: var(--space-3); }
 .month-step {
@@ -271,10 +273,12 @@ button.brand-mark:hover .brand-mark-chev, button.brand-mark:focus-visible .brand
 /* Under its button and unseen, so the calendar opens from there. */
 .day-picker-input { position: absolute; inset: 0; width: 100%; opacity: 0; pointer-events: none; color-scheme: dark; }
 .page-sub { color: var(--muted); font-size: var(--text-14); margin-top: 4px; }
+/* The month's "…" menu (Delete month), after the dates. It sits inside the
+   nav's fixed minimum width, so showing or hiding it moves nothing else. */
+.month-more-btn.is-open { background: var(--well); color: var(--ink); }
 /* The Wallet / New month pair at the right of the topbar. */
 .topbar-actions { display: flex; gap: var(--space-3); }
 .topbar-actions .btn { white-space: nowrap; }
-.btn-delete-month:hover:not(:disabled) { color: var(--breach-ink); border-color: color-mix(in srgb, var(--breach) 45%, var(--rule-strong)); }
 
 /* ============================================================
    Month Budget screen furniture that main.jsx composes itself: the

@@ -9,7 +9,7 @@ Month Budget is the working screen: one month's income, the groups and categorie
 ## What it does
 
 - **Month switcher.** Previous and next arrows either side of the year and a three-letter month ("Nov"). The block has a fixed minimum width, so it never changes size as the month name changes. Beside it, **From … to …** shows the first and last day the month counts, as two date pickers showing day and month. They are saved per month. Left unset, the start is the day after the previous month's last counted day and the end is the month's last Friday (computed in `monthPeriod`, `database/repositories/months.ts`; only a date the user picked is stored).
-- **Top bar buttons.** **Wallet**, **Delete month** (only while more than one month exists; same confirmation as before) and **New month**.
+- **Top bar buttons.** **Wallet** and **New month** at the right. **Delete month** is in a small **…** menu right after the From/To dates, shown only while more than one month exists. Its one item, **Delete Mon YYYY…** ("Delete Dec 2026…"), is red (trash and label in the failure red, a red-tinted fill under the pointer or keyboard) and opens the same confirmation as before. The menu opens with a click, Enter, Space or the down arrow, and Escape or a click elsewhere closes it. The top bar stays on one row at 1100px and up.
 - **Three figures**, each a card with the same shape: a title row (a dot, the name, and a note or a button at the right), the figure with its pence, and a foot along the card's bottom edge.
   - **Total Income**, in green, with an **Add income** button at the top right and an avatar per income entry in the foot (hover for who, source and amount).
   - **Allocated**, with "N% assigned" at the top right ("<1%" for a real share that would round to 0) and a foot that says, in plain words and no colour, "**$X** left to assign", "Fully assigned", or before any income "**$X** planned, waiting for income". Only "**$X** over income" is red, and only then is the card tinted.
@@ -34,6 +34,7 @@ Month Budget is the working screen: one month's income, the groups and categorie
 
 | Date | Change |
 |---|---|
+| 2026-12-06 | Delete month moves out of the top bar's right-hand buttons into a red item in a **…** menu after the From/To dates, and the month switcher loses its padded 500px minimum width. Together they keep the top bar on one row at 1280 and 1100px windows, with more than one month and with a wide Wallet amount. |
 | 2026-12-06 | Group and category names size to their own text, like the category names in Settings: they grow up to the figures and only then shorten, ending in "…" instead of a clipped letter. The figures column is now as wide as its figures rather than two fixed 66px columns, so "Emergency fund" shows in full at the default window. |
 | 2026-12-06 | The "Budget pacing" label over the month bar is gone; the line keeps only its colour key, at the right, since the bar just draws the figure cards above it. |
 | 2026-12-06 | The app moves to the slate palette (see [DESIGN.md](../../DESIGN.md)). The figure cards share one shape, keep their button labels and pence at the default window, and drop the amber "unallocated" line and the green "Perfectly balanced" card (which also showed on empty months) for plain "left to assign" and "Fully assigned". A month with a plan but no income waits instead of turning red. |

@@ -7,12 +7,13 @@ import { createRoot } from 'react-dom/client';
 import { THEME_IDS, DEFAULT_THEME_ID, fmt, monthLabel, shortDate, walletSummary } from './lib/index.js';
 import { api, can } from './lib/api.js';
 import { StoreProvider, useStore } from './store.jsx';
-import { Avatar, ConfirmDialog, EmptyState, Icons, MsIcons, Section, Tile } from './ui/index.js';
+import { Avatar, EmptyState, Icons, MsIcons, Section, Tile } from './ui/index.js';
 import { WalletSheet } from './Accounts.jsx';
 import { UploadSheet } from './Upload.jsx';
 import { GroupCard, NewMonthModal, useBudgetDrag } from './MonthGroups.jsx';
 import { IncomeSheet } from './IncomePanel.jsx';
 import { MonthBar } from './MonthBar.jsx';
+import { MonthMoreMenu } from './MonthMenu.jsx';
 import { QuickEntrySheet } from './QuickEntry.jsx';
 import { HistoryScreen } from './History.jsx';
 import { DashboardScreen } from './Dashboard.jsx';
@@ -49,7 +50,6 @@ function MonthBudgetScreen({ state, dispatch, currency, onNewMonth, quickOpen, s
   const [newGroup, setNewGroup] = useState("");
   const [walletOpen, setWalletOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [confirmMonth, setConfirmMonth] = useState(false);
   // Deleting the last remaining month would leave the budget screen with
   // nothing to show, and the delete needs the desktop bridge to exist at all.
   const canDeleteMonth = state.order.length > 1 && can("monthDelete");
@@ -80,6 +80,10 @@ function MonthBudgetScreen({ state, dispatch, currency, onNewMonth, quickOpen, s
                 onPick={(to) => dispatch({ type: "setPeriod", month: mid, patch: { to } })} />
             </div>
           )}
+          {/* Delete month lives here rather than beside Wallet: it is rare,
+              and its width was what wrapped the bar onto two rows. */}
+          <MonthMoreMenu label={lbl} canDelete={canDeleteMonth}
+            onDelete={() => dispatch({ type: "deleteMonth", id: mid, next: neighbourMonth })} />
         </div>
         <div className="topbar-actions">
           <button className="btn wallet-btn" onClick={() => setWalletOpen(true)} title="Open Wallet - funding plan by account">
@@ -88,11 +92,6 @@ function MonthBudgetScreen({ state, dispatch, currency, onNewMonth, quickOpen, s
             <span className="wallet-amt">{fmt(currency, wallet.toFund, { cents: false })}</span>
             {wallet.hasUnassigned && <span className="wallet-warn" role="img" aria-label="Some allocations aren't assigned to an account" title="Some allocations aren't assigned to an account" />}
           </button>
-          {canDeleteMonth && (
-            <button className="btn btn-delete-month" title={`Delete ${lbl.mo} ${lbl.yr}`} onClick={() => setConfirmMonth(true)}>
-              <Icons.trash size={16} /> Delete month
-            </button>
-          )}
           <button className="btn btn-primary" onClick={onNewMonth}><Icons.plus size={16} /> New month</button>
         </div>
       </div>
@@ -143,14 +142,6 @@ function MonthBudgetScreen({ state, dispatch, currency, onNewMonth, quickOpen, s
 
       {walletOpen && <WalletSheet mo={mo} accounts={state.settings.accounts} members={state.settings.members} currency={currency} month={mid} onClose={() => setWalletOpen(false)} />}
 
-      {confirmMonth && (
-        <ConfirmDialog title={`Delete ${lbl.mo} ${lbl.yr}?`} width={440}
-          confirmLabel="Delete month" icon={<Icons.trash size={15} />}
-          onClose={() => setConfirmMonth(false)}
-          onConfirm={() => { dispatch({ type: "deleteMonth", id: mid, next: neighbourMonth }); setConfirmMonth(false); }}>
-          Only an empty month can go. If this one still has groups or income, delete those first. Other months are not affected.
-        </ConfirmDialog>
-      )}
     </div>
   );
 }

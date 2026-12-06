@@ -117,8 +117,13 @@ function Sheet({ label, head, foot, closeLabel, onClose, className, children }) 
 
    `children` is a function given `close`, which closes the menu and gives
    focus back to the anchor when focus was inside it. `className` adds to
-   .move-menu (the upload's sits above the sheet). */
-function AnchoredMenu({ anchorRef, label, onClose, className, children }) {
+   .move-menu (the upload's sits above the sheet).
+
+   `menu` makes it a real ARIA menu (the month's "…" actions): role="menu",
+   the caller's buttons carry role="menuitem", the arrow keys and Home/End
+   move between them, and Tab closes it back onto the anchor. Without it the
+   list stays a plain group of buttons, walked with Tab. */
+function AnchoredMenu({ anchorRef, label, onClose, className, menu, children }) {
   const ref = useRef(null);
   const placedAt = useRef(null);
   const [pos, setPos] = useState({ top: -9999, left: -9999 });
@@ -177,15 +182,29 @@ function AnchoredMenu({ anchorRef, label, onClose, className, children }) {
       window.removeEventListener("resize", close);
     };
   }, [anchorRef, close]);
+  // The menu role's keyboard contract, only when `menu` claims the role.
+  const onMenuKey = (e) => {
+    if (e.key === "Tab") { e.preventDefault(); close(); return; }
+    const list = [...ref.current.querySelectorAll('[role="menuitem"]:not(:disabled)')];
+    if (!list.length) return;
+    const at = list.indexOf(document.activeElement);
+    const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: list.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    list[(next + list.length) % list.length].focus();
+  };
   return createPortal(
-    // A plain labelled group of buttons, not role="menu": the list is walked
-    // with Tab like any other button group, and none of the arrow-key/Home/End
-    // roving-tabindex contract a real menu role promises is implemented here.
-    // Claiming the role without the behaviour is worse than not claiming it.
+    // By default a plain labelled group of buttons, not role="menu": the list
+    // is walked with Tab like any other button group. Claiming the menu role
+    // without its arrow-key contract is worse than not claiming it, so only
+    // `menu` claims it, and onMenuKey is that contract.
     // Escape stops here, so it closes the menu and not a sheet behind it.
-    <div ref={ref} className={className ? `move-menu ${className}` : "move-menu"} role="group" aria-label={label}
+    <div ref={ref} className={className ? `move-menu ${className}` : "move-menu"} role={menu ? "menu" : "group"} aria-label={label}
       style={{ top: pos.top, left: pos.left }}
-      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } }}>
+      onKeyDown={(e) => {
+        if (e.key === "Escape") { e.stopPropagation(); close(); return; }
+        if (menu) onMenuKey(e);
+      }}>
       {children(close)}
     </div>,
     document.body

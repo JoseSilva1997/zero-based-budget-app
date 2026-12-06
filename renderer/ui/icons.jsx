@@ -76,6 +76,8 @@ const Icons = {
   x: (p) => <Ic {...p} d={["M18 6 6 18","M6 6l12 12"]} />,
   check: (p) => <Ic {...p} d="M20 6 9 17l-5-5" />,
   drag: (p) => <Ic {...p} d={["M9 6h.01","M15 6h.01","M9 12h.01","M15 12h.01","M9 18h.01","M15 18h.01"]} />,
+  // Three dots in a row: "more actions". Same dot construction as drag.
+  more: (p) => <Ic {...p} d={["M5 12h.01","M12 12h.01","M19 12h.01"]} />,
   move: (p) => <Ic {...p} d={["M13 5V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-1","M3 12h11","M10 8l4 4-4 4"]} />,
   merge: (p) => <Ic {...p} d={["M6 3v3a6 6 0 0 0 6 6","M18 3v3a6 6 0 0 1-6 6v9","M9 18l3 3 3-3"]} />,
   download: (p) => <Ic {...p} d={["M12 3v12","M7 10l5 5 5-5","M5 21h14"]} />,

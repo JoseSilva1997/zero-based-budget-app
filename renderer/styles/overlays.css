@@ -23,6 +23,13 @@
 /* Hover and keyboard focus look the same: this menu is walked with arrow keys
    as often as it is clicked. */
 .move-menu-item:hover, .move-menu-item:focus-visible { background: var(--well); }
+/* A destructive item (the month's "Delete Mon YYYY…"). The failure ramp and
+   nothing else, per the One Red Rule: label and glyph in --breach-ink, and
+   --breach-soft under the pointer or the keyboard. Louder on purpose than the
+   grey trash icons on rows, which only turn red under the pointer. */
+.move-menu-item.is-danger { justify-content: flex-start; color: var(--breach-ink); }
+.move-menu-item.is-danger > svg { flex: none; }
+.move-menu-item.is-danger:hover, .move-menu-item.is-danger:focus-visible { background: var(--breach-soft); }
 /* A footnote under the groups, ruled off so it is not read as one more row:
    the move belongs to the category, so it reaches every month. */
 .move-menu-note {
