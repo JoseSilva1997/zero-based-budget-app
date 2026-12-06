@@ -133,9 +133,11 @@ window.__runTests = async () => {
      2.5.8), and the item rows hold their height while the allocation field
      grows to it. */
   const TARGET = 24;
+  // A hundredth of a pixel of slack: CI's renderer lays a 24px field out as
+  // 23.99999px, which is 24px on screen.
   const tall = (name, el) => {
     const r = el && rect(el);
-    check(name + ' is at least ' + TARGET + 'px tall', !!r && r.height >= TARGET, r ? 'height ' + r.height : 'not found');
+    check(name + ' is at least ' + TARGET + 'px tall', !!r && r.height >= TARGET - 0.01, r ? 'height ' + r.height : 'not found');
   };
   const alloc = document.querySelector('input[aria-label="Allocated for Rent"]');
   tall("an item row's allocation field", alloc);
