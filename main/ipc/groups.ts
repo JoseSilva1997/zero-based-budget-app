@@ -1,23 +1,28 @@
 /* ============================================================
-   IPC: group mutations. 'group:add' returns the group, reusing one with the
-   same name; the rest are optimistic. 'group:update' folds rename (refused
-   onto another group's name), toggle-collapse, set-savings, and the icon and its colour.
-   Groups are shared by every month, so add, update and reorder are global;
-   'group:delete' takes the group out of ONE month (its plan lines there),
-   archiving it if other months still use it and deleting it if none do.
+   IPC: group mutations. Groups are global (name, icon, kind, order are
+   shared by every month), and each month adopts the ones it shows.
+   'group:add' adopts a group into ONE month, reusing a group with the same
+   name or making a new one, and returns it. 'group:unadopted' lists the
+   groups a month has not adopted, for the Add group field to offer.
+   'group:update' folds rename (refused onto another group's name),
+   toggle-collapse, set-savings, and the icon and its colour; it and reorder
+   are global. 'group:delete' un-adopts the group from ONE month (its plan
+   lines there go too); a group no month adopts and no category uses is
+   deleted.
    ============================================================ */
 import { ipcMain } from 'electron';
 import { getDb } from '../db';
 import { guardAsync } from './envelope';
 import {
-  addGroupByName,
+  addGroupToMonth,
+  listUnadoptedGroups,
   updateGroup,
   deleteGroup,
   reorderGroups,
   swapGroups,
   getGroupById,
 } from '../../database/repositories/months';
-import type { GroupKind } from '../../shared/types';
+import type { GroupKind, GroupOption } from '../../shared/types';
 
 interface GroupPatch {
   name?: string;
@@ -29,13 +34,25 @@ interface GroupPatch {
 }
 
 export function registerGroupIpc(): void {
-  // By name: a group already called that (archived or not) is reused.
+  // By name: a group already called that is adopted rather than duplicated.
   ipcMain.handle('group:add', (_e, p: { monthId: number; name?: string }) =>
     guardAsync(async () => {
       const db = getDb();
-      const id = addGroupByName(db, p.name || 'New group');
+      const id = addGroupToMonth(db, p.monthId, p.name || 'New group');
       return getGroupById(db, id, p.monthId);
     })
+  );
+
+  ipcMain.handle('group:unadopted', (_e, p: { monthId: number }) =>
+    guardAsync(async (): Promise<GroupOption[]> =>
+      listUnadoptedGroups(getDb(), p.monthId).map((g) => ({
+        id: g.id,
+        name: g.name,
+        icon: g.icon,
+        iconColor: g.icon_color,
+        kind: g.kind,
+      }))
+    )
   );
 
   ipcMain.handle('group:update', (_e, p: { id: number; patch: GroupPatch }) =>

@@ -10,7 +10,7 @@ import { StoreProvider, useStore } from './store.jsx';
 import { Avatar, EmptyState, Icons, MsIcons, Section, Tile } from './ui/index.js';
 import { WalletSheet } from './Accounts.jsx';
 import { UploadSheet } from './Upload.jsx';
-import { GroupCard, NewMonthModal, useBudgetDrag } from './MonthGroups.jsx';
+import { AddGroupControl, GroupCard, NewMonthModal, useBudgetDrag } from './MonthGroups.jsx';
 import { IncomeSheet } from './IncomePanel.jsx';
 import { MonthBar } from './MonthBar.jsx';
 import { MonthMoreMenu } from './MonthMenu.jsx';
@@ -46,15 +46,12 @@ function MonthBudgetScreen({ state, dispatch, currency, onNewMonth, quickOpen, s
   const lbl = monthLabel(mid);
   const idx = state.order.indexOf(mid);
   const [incomeOpen, setIncomeOpen] = useState(false);
-  const [addingGroup, setAddingGroup] = useState(false);
-  const [newGroup, setNewGroup] = useState("");
   const [walletOpen, setWalletOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   // Deleting the last remaining month would leave the budget screen with
   // nothing to show, and the delete needs the desktop bridge to exist at all.
   const canDeleteMonth = state.order.length > 1 && can("monthDelete");
   const neighbourMonth = state.order[idx - 1] || state.order[idx + 1];
-  const commitGroup = () => { if (newGroup.trim()) dispatch({ type: "addGroup", month: mid, name: newGroup.trim() }); setNewGroup(""); setAddingGroup(false); };
   const wallet = walletSummary(mo, state.settings.accounts);
   const drag = useBudgetDrag(mid, dispatch);
 
@@ -100,15 +97,7 @@ function MonthBudgetScreen({ state, dispatch, currency, onNewMonth, quickOpen, s
         onUpload={can("importReview") ? () => setUploadOpen(true) : null} />
 
       <Section title="Allocations" className="allocations-head">
-        {addingGroup ? (
-          <div className="new-group-row">
-            <input autoFocus className="tinput new-group-input" value={newGroup} aria-label="New group name" onChange={(e) => setNewGroup(e.target.value)} placeholder="Group name (e.g. Healthcare)…"
-              onKeyDown={(e) => { if (e.key === "Enter") commitGroup(); if (e.key === "Escape") { setAddingGroup(false); setNewGroup(""); } }} onBlur={commitGroup} />
-            <button className="btn btn-sm btn-primary" onMouseDown={(e) => e.preventDefault()} onClick={commitGroup}>Add group</button>
-          </div>
-        ) : (
-          <button className="btn btn-sm" onClick={() => setAddingGroup(true)}><Icons.plus size={14} /> Add group</button>
-        )}
+        <AddGroupControl key={mid} month={mid} dispatch={dispatch} />
       </Section>
 
       {/* Two independent columns, so opening a card moves only the cards under
@@ -131,8 +120,8 @@ function MonthBudgetScreen({ state, dispatch, currency, onNewMonth, quickOpen, s
       </div>
 
       {mo.groups.length === 0 && (
-        <EmptyState icon={Icons.budget} title="No groups yet" className="no-groups">
-          Add a group like House, Food, or Savings, then give it items to allocate toward.
+        <EmptyState icon={Icons.budget} title="No groups in this month yet" className="no-groups">
+          Use Add group to bring in a group you already have, or start a new one like House, Food or Savings. Then give it items to allocate toward.
         </EmptyState>
       )}
 

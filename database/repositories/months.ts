@@ -1,9 +1,10 @@
 /* ============================================================
    budget_months and everything nested under them: incomes, plan lines
    (budget_items) and actual entries, plus the month-independent groups and
-   the categories plan lines point at (see ./categories.ts). A month shows a
-   group when it has a plan line in it; an item's id is its plan line's, and
-   its name is its category's.
+   the categories plan lines point at (see ./categories.ts). A month shows the
+   groups it has adopted (budget_month_groups), which always include every group
+   it has a plan line in; an item's id is its plan line's, and its name is its
+   category's.
 
    All money is integer cents. All functions are synchronous and use
    prepared statements. Granular writes map one-to-one to renderer mutations,
@@ -89,8 +90,8 @@ export interface NewGroup {
   collapsed: number;
 }
 
-/** Groups are month-independent: a new one shows in every month until it has
- *  a plan line somewhere. */
+/** Groups are month-independent: a new one is in no month until a month
+ *  adopts it (adoptGroup, or a plan line in it). */
 export function insertGroup(db: Database.Database, g: NewGroup): number {
   const info = db
     .prepare(
@@ -166,8 +167,8 @@ export function nextItemSort(db: Database.Database, monthId: number, groupId: nu
 
 /* ---------- adding a group ----------------------------------------------- */
 
-/** The group whose name normalises to the same as 'name' (archived ones
- *  included), skipping 'exceptId'. */
+/** The group whose name normalises to the same as 'name', skipping
+ *  'exceptId'. */
 export function findGroupByName(
   db: Database.Database,
   name: string,
@@ -179,25 +180,43 @@ export function findGroupByName(
 }
 
 /**
- * Adds a group by name: a group with that normalised name is reused (and
- * un-archived, so it shows in every month again), or a new one is created at
- * the end. Returns the group's id.
+ * Finds or makes a global group by name: a group with that normalised name is
+ * reused, or a new one is created at the end. Adopts it into no month (see
+ * addGroupToMonth). Returns the group's id.
  */
 export function addGroupByName(db: Database.Database, name: string): number {
   const tx = db.transaction(() => {
     const existing = findGroupByName(db, name);
-    if (existing) {
-      if (existing.archived) {
-        db.prepare(`UPDATE budget_groups SET archived = 0 WHERE id = ?`).run(existing.id);
-      }
-      return existing.id;
-    }
+    if (existing) return existing.id;
     return insertGroup(db, {
       name: cleanName(name),
       kind: 'spend',
       collapsed: 0,
       sort_order: nextGroupSort(db),
     });
+  });
+  return tx();
+}
+
+/** Month 'monthId' adopts group 'groupId', so it shows there. Adopting twice
+ *  is a no-op. */
+export function adoptGroup(db: Database.Database, monthId: number, groupId: number): void {
+  db.prepare(
+    `INSERT OR IGNORE INTO budget_month_groups (budget_month_id, group_id) VALUES (?, ?)`
+  ).run(monthId, groupId);
+}
+
+/**
+ * The Add group field: the global group with that normalised name, or a new
+ * one, adopted by 'monthId' only. Returns the group's id.
+ */
+export function addGroupToMonth(db: Database.Database, monthId: number, name: string): number {
+  const tx = db.transaction(() => {
+    const month = db.prepare(`SELECT id FROM budget_months WHERE id = ?`).get(monthId);
+    if (!month) throw new Error('That month is no longer in your budget, so the group could not be added.');
+    const id = addGroupByName(db, name);
+    adoptGroup(db, monthId, id);
+    return id;
   });
   return tx();
 }
@@ -276,8 +295,7 @@ function addLineForCategory(
   if (category.archived) {
     db.prepare(`UPDATE categories SET archived = 0 WHERE id = ?`).run(category.id);
   }
-  // Its group comes back too, as the category does: it is in use again.
-  db.prepare(`UPDATE budget_groups SET archived = 0 WHERE id = ? AND archived = 1`).run(category.group_id);
+  // A trigger (migration 15) has this month adopt the line's group.
   return insertItem(db, {
     budget_month_id: monthId,
     category_id: category.id,
@@ -323,11 +341,11 @@ export function updateGroup(
 }
 
 /**
- * Takes a group out of one month: its plan lines there are deleted (their
- * entries cascade), and categories left with no line anywhere are deleted. A
- * group left with no category is deleted; one other months still use is
- * archived, so it shows only in the months where it has lines (adding it again
- * by name brings it back).
+ * Un-adopts a group from one month: its plan lines there are deleted (their
+ * entries cascade), the month stops showing it, and categories left with no
+ * line anywhere are deleted. Other months and the group itself are left as
+ * they are, unless no month adopts it any more and it has no category left:
+ * then nothing refers to it, and it is deleted.
  */
 export function deleteGroup(db: Database.Database, id: number, monthId: number): void {
   const tx = db.transaction(() => {
@@ -336,12 +354,15 @@ export function deleteGroup(db: Database.Database, id: number, monthId: number):
         WHERE budget_month_id = ?
           AND category_id IN (SELECT id FROM categories WHERE group_id = ?)`
     ).run(monthId, id);
+    db.prepare(`DELETE FROM budget_month_groups WHERE budget_month_id = ? AND group_id = ?`).run(
+      monthId,
+      id
+    );
     const cats = db.prepare(`SELECT id FROM categories WHERE group_id = ?`).all(id) as Array<{
       id: number;
     }>;
     for (const c of cats) pruneCategory(db, c.id);
     pruneGroup(db, id);
-    db.prepare(`UPDATE budget_groups SET archived = 1 WHERE id = ?`).run(id);
   });
   tx();
 }
@@ -590,7 +611,7 @@ export function moveItem(
     }
     const setSort = db.prepare(`UPDATE budget_items SET sort_order = ? WHERE id = ?`);
     for (const t of tail) setSort.run(t.at, t.id);
-    // The source group may now have no category at all: then it goes.
+    // The source group may now have no category and no month: then it goes.
     pruneGroup(db, fromGroupId);
 
     const destIds = listItems(db, item.month_id, toGroupId)
@@ -614,10 +635,11 @@ export function moveItem(
 /* ---------- month copy --------------------------------------------------- */
 
 /**
- * Copy a month's plan into a new month: every plan line whose category is not
- * archived is copied (category, planned amount, account, position) but NOT its
- * actual entries. Incomes are
- * copied only when 'copyIncome' is set. Returns the new month's id.
+ * Copy a month's plan into a new month: it adopts every group the source has
+ * adopted (empty ones too), and every plan line whose category is not
+ * archived is copied (category, planned amount, account, position) but NOT
+ * its actual entries. Incomes are copied only when 'copyIncome' is set.
+ * Returns the new month's id.
  */
 export function copyMonth(
   db: Database.Database,
@@ -627,6 +649,10 @@ export function copyMonth(
 ): number {
   const tx = db.transaction(() => {
     const newId = insertMonth(db, newMonth);
+    db.prepare(
+      `INSERT INTO budget_month_groups (budget_month_id, group_id)
+         SELECT ?, group_id FROM budget_month_groups WHERE budget_month_id = ?`
+    ).run(newId, fromMonthId);
 
     const lines = db
       .prepare(
@@ -682,17 +708,28 @@ export function listIncomes(db: Database.Database, monthId: number): BudgetIncom
 }
 
 /**
- * The groups a month shows: every group that is not archived (so a month
- * started empty still offers them all), plus an archived group in a month
- * where it still has a plan line.
+ * The groups a month shows: exactly the ones it has adopted, empty ones
+ * included, in the global group order. 'archived' is not read: it is left
+ * from before migration 15, when it hid a group from months without lines.
  */
 export function listGroups(db: Database.Database, monthId: number): BudgetGroup[] {
   return db
     .prepare(
       `SELECT g.* FROM budget_groups g
-        WHERE g.archived = 0
-           OR EXISTS (SELECT 1 FROM budget_items it JOIN categories c ON c.id = it.category_id
-                       WHERE c.group_id = g.id AND it.budget_month_id = ?)
+         JOIN budget_month_groups mg ON mg.group_id = g.id AND mg.budget_month_id = ?
+        ORDER BY g.sort_order, g.id`
+    )
+    .all(monthId) as BudgetGroup[];
+}
+
+/** The global groups 'monthId' has not adopted, in group order: what the Add
+ *  group field offers. */
+export function listUnadoptedGroups(db: Database.Database, monthId: number): BudgetGroup[] {
+  return db
+    .prepare(
+      `SELECT g.* FROM budget_groups g
+        WHERE NOT EXISTS (SELECT 1 FROM budget_month_groups mg
+                           WHERE mg.group_id = g.id AND mg.budget_month_id = ?)
         ORDER BY g.sort_order, g.id`
     )
     .all(monthId) as BudgetGroup[];

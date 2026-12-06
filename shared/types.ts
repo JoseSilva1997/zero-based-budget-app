@@ -273,6 +273,15 @@ export interface GroupRead {
   items: ItemRead[];
 }
 
+/** A global group a month has not adopted: what the Add group field offers. */
+export interface GroupOption {
+  id: number;
+  name: string;
+  icon: string | null;
+  iconColor: string | null;
+  kind: GroupKind;
+}
+
 export interface IncomeRead {
   id: number;
   memberId: number;

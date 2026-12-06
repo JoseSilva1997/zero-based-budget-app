@@ -197,16 +197,18 @@ export function pruneCategory(db: Database.Database, id: number): void {
 }
 
 /**
- * Deletes a group that has no category left. Called when a group is emptied
- * (its last category pruned, moved out or merged away): an empty active group
- * would otherwise show in every month. A group just created is empty too, and
- * is left alone because nothing calls this for it.
+ * Deletes a group nothing refers to: no category, and no month that has
+ * adopted it. Called when a group is emptied (its last category pruned, moved
+ * out or merged away) or un-adopted. A group a month still shows stays, empty:
+ * the month adopted the group, not only its lines.
  */
 export function pruneGroup(db: Database.Database, groupId: number): void {
   db.prepare(
     `DELETE FROM budget_groups
-      WHERE id = ? AND NOT EXISTS (SELECT 1 FROM categories WHERE group_id = ?)`
-  ).run(groupId, groupId);
+      WHERE id = @id
+        AND NOT EXISTS (SELECT 1 FROM categories WHERE group_id = @id)
+        AND NOT EXISTS (SELECT 1 FROM budget_month_groups WHERE group_id = @id)`
+  ).run({ id: groupId });
 }
 
 /**

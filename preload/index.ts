@@ -22,6 +22,7 @@ import type {
   EntrySuggestion,
   IncomeRead,
   GroupRead,
+  GroupOption,
   ItemRead,
   CategoryRead,
   MergeImpact,
@@ -98,7 +99,10 @@ const api = {
   incomeRemove: (id: number) => invoke<Ok>('income:remove', { id }),
 
   /* ---------- groups ---------- */
+  /* A month adopts the group by that name, or a new one; groupsUnadopted is
+     every other global group, for the Add group field to offer. */
   groupAdd: (monthId: number, name?: string) => invoke<GroupRead>('group:add', { monthId, name }),
+  groupsUnadopted: (monthId: number) => invoke<GroupOption[]>('group:unadopted', { monthId }),
   groupUpdate: (
     id: number,
     patch: { name?: string; collapsed?: boolean; isSavings?: boolean; kind?: GroupKind; icon?: string | null; iconColor?: string | null }

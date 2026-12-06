@@ -312,12 +312,31 @@ button.brand-mark:hover .brand-mark-chev, button.brand-mark:focus-visible .brand
    is the gap between it and the Add group button below. */
 .empty.no-groups { margin-bottom: 14px; }
 
-/* The inline "name your new group" row, which replaces the Add group button
-   while it is open, in the Allocations heading's row. */
-.new-group-row { display: flex; align-items: center; gap: var(--space-3); }
-/* Heavier than .tinput's own 500, and capped rather than stretched: a group
-   name is a heading, and the row is far wider than one needs. */
-.tinput.new-group-input { max-width: 320px; font-weight: 600; }
+/* The Add group control (AddGroupControl in MonthGroups.jsx), in the
+   Allocations heading's row. Its button never wraps or shrinks, so it is one
+   height closed and open. */
+.btn.add-group-btn { flex: none; white-space: nowrap; }
+/* The open state: the name field and its button. The row is as tall as the
+   button: the field stretches to it, with no vertical padding of its own to
+   make it taller, so opening the field does not move the page. */
+.new-group-row { display: flex; align-items: stretch; gap: var(--space-3); }
+/* The field's own positioning context, so the list hangs off the field.
+   Capped rather than stretched: a group name is a heading, and the row is far
+   wider than one needs. */
+.new-group-combo { position: relative; display: flex; flex: 0 1 300px; min-width: 0; }
+/* Heavier than .tinput's own 500. */
+.tinput.new-group-input { font-weight: 600; padding-block: 0; }
+/* The groups this month has not adopted: the same floating list as quick
+   entry's suggestions (.qe-sugg-list), at least as wide as the field. */
+.new-group-list {
+  position: absolute; top: calc(100% + var(--space-1)); left: 0; min-width: 100%;
+  max-height: 280px; overflow-y: auto; z-index: 30;
+  border: 1px solid var(--rule-strong); border-radius: var(--radius-sm);
+  background: var(--raised); box-shadow: var(--shadow-lg);
+}
+.new-group-option + .new-group-option { border-top: 1px solid var(--rule-faint); }
+/* The keyboard's highlight, and the pointer's. */
+.new-group-option.is-active, .new-group-option:hover { background: var(--well); }
 
 /* ============================================================
    The two screens that stand in for the shell rather than sit inside it.

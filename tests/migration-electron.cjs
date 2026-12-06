@@ -12,6 +12,9 @@
    3. Migration 9 adds the upload-transactions tables (banks and the import
       staging data): a migrated database ends up shaped exactly like a fresh
       install, and on both the constraints and cascades hold.
+   4. Migration 15 stores which groups each month shows: every existing
+      month adopts exactly what it showed at version 14, and from then on a
+      plan line adopts its group.
 
    Requires a prior `npm run build` (it loads build/database/migrations.js).
    Run with:  npx electron tests/migration-electron.cjs
@@ -522,6 +525,70 @@ function importStaging(Database, runner) {
   migrated.close();
 }
 
+/* ---- migration 15: a month adopts the groups it shows ----
+   A v14 database is a fresh install brought to the latest version with
+   migration 15's table and triggers taken out again. Each month must then
+   adopt exactly what it showed at v14: every group not archived, and an
+   archived one where it still has a plan line. */
+function monthAdoptsGroups(Database, runner, months) {
+  const { runMigrations, getUserVersion, LATEST_VERSION } = runner;
+  const fs = require('fs');
+  const root = path.join(__dirname, '..');
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  db.exec(fs.readFileSync(path.join(root, 'database', 'schema.sql'), 'utf8'));
+  db.exec(fs.readFileSync(path.join(root, 'database', 'triggers.sql'), 'utf8'));
+  db.pragma('user_version = 1');
+  runMigrations(db);
+  const adoption = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%budget_month_groups%'`).all();
+  assert(adoption.length > 0, 'migration 15 keeps a line\'s group adopted with triggers');
+  for (const t of adoption) db.exec(`DROP TRIGGER ${t.name}`);
+  db.exec(`DROP TABLE budget_month_groups`);
+  db.pragma('user_version = 14');
+
+  db.exec(`
+    INSERT INTO budget_months (id, month) VALUES (1, '2026-08'), (2, '2026-09'), (3, '2026-10');
+    INSERT INTO budget_groups (id, name, kind, archived, sort_order) VALUES
+      (1, 'Bills', 'spend', 0, 0), (2, 'Fun', 'spend', 1, 1), (3, 'Old stuff', 'spend', 1, 2),
+      (4, 'Garden', 'spend', 0, 3), (5, 'Savings', 'savings', 0, 4);
+    INSERT INTO categories (id, group_id, name) VALUES (1, 1, 'Rent'), (2, 2, 'Cinema'), (3, 5, 'Rainy day');
+    INSERT INTO budget_items (budget_month_id, category_id, planned_cents) VALUES
+      (1, 1, 90000), (1, 2, 1500), (2, 1, 90000), (3, 3, 5000);
+  `);
+  // listGroups as it read at v14.
+  const before = (mid) =>
+    db
+      .prepare(
+        `SELECT g.name FROM budget_groups g
+          WHERE g.archived = 0
+             OR EXISTS (SELECT 1 FROM budget_items it JOIN categories c ON c.id = it.category_id
+                         WHERE c.group_id = g.id AND it.budget_month_id = ?)
+          ORDER BY g.sort_order, g.id`
+      )
+      .all(mid)
+      .map((r) => r.name);
+  const shown = [1, 2, 3].map(before);
+  eq(
+    shown,
+    [['Bills', 'Fun', 'Garden', 'Savings'], ['Bills', 'Garden', 'Savings'], ['Bills', 'Garden', 'Savings']],
+    'the v14 fixture shows what it is meant to'
+  );
+
+  runMigrations(db);
+  eq(getUserVersion(db), LATEST_VERSION, 'a v14 database reaches the latest version');
+  eq([1, 2, 3].map((mid) => months.listGroups(db, mid).map((g) => g.name)), shown, 'each month adopts exactly what it showed');
+  eq(db.pragma('foreign_key_check'), [], 'no foreign-key violations');
+
+  // The adoption is stored: a new month starts with none, and a line adopts its group.
+  const nov = months.insertMonth(db, '2026-11');
+  eq(months.listGroups(db, nov).map((g) => g.name), [], 'a month made after the upgrade adopts nothing');
+  months.addItemForCategory(db, { monthId: nov, categoryId: 2 });
+  eq(months.listGroups(db, nov).map((g) => g.name), ['Fun'], 'a line adopts its group');
+  runMigrations(db);
+  eq(months.listGroups(db, nov).map((g) => g.name), ['Fun'], 'a second run changes nothing');
+  db.close();
+}
+
 app.whenReady().then(() => {
   let code = 0;
   try {
@@ -600,6 +667,11 @@ app.whenReady().then(() => {
 
     importStaging(Database, require(path.join(__dirname, '..', 'build', 'database', 'migrations.js')));
     earlyV10GainsNote(Database, require(path.join(__dirname, '..', 'build', 'database', 'migrations.js')));
+    monthAdoptsGroups(
+      Database,
+      require(path.join(__dirname, '..', 'build', 'database', 'migrations.js')),
+      require(path.join(__dirname, '..', 'build', 'database', 'repositories', 'months.js'))
+    );
 
     console.log(`MIGRATION_OK version=${LATEST_VERSION} tables=${tables.length}`);
   } catch (err) {

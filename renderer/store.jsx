@@ -363,13 +363,14 @@ export function StoreProvider({ children }) {
             await api.actualRemove(Number(A.id));
             return refreshMonth(mk);
 
+          // Adopts the group by that name into this month, or makes a new one.
           case "addGroup": {
             const row = await api.groupAdd(idForKey(mk), A.name);
             await refreshMonth(mk);
             return row;
           }
           case "deleteGroup":
-            // Groups are shared by every month: this takes it out of this one.
+            // Groups are shared by every month: this month un-adopts it.
             await api.groupDelete(Number(A.groupId), idForKey(mk));
             return refreshMonth(mk);
           case "addItem": {
@@ -529,6 +530,15 @@ export function StoreProvider({ children }) {
     return list.map((c) => ({ ...c, monthLabel: monthLabel(c.month).short }));
   }, [idForKey]);
 
+  /* The global groups the ACTIVE month has not adopted, for the Add group
+     field to offer. */
+  const unadoptedGroups = useCallback(async () => {
+    if (!hasApi() || !stateRef.current) return [];
+    const id = idForKey(stateRef.current.activeMonth);
+    if (id == null) return [];
+    return api.groupsUnadopted(id);
+  }, [idForKey]);
+
   /* Past spending-entry names for the central quick-entry field. The month is
      the ACTIVE one, because that is where a chosen suggestion has to land. */
   const entrySuggestions = useCallback(async (query) => {
@@ -611,6 +621,7 @@ export function StoreProvider({ children }) {
     backupNow,
     trends,
     reusableItems,
+    unadoptedGroups,
     entrySuggestions,
     categories,
     previewMerge,

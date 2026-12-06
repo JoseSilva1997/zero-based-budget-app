@@ -141,18 +141,20 @@ app.whenReady().then(async () => {
       const octPower = months.addItemByName(db, { monthId: oct, groupId: bills, name: 'Power' });
 
       months.moveItem(db, octPower, home, null);
-      // Bills is left with no category at all, so it is deleted rather than
-      // showing empty in every month.
-      eq(shape(months, db, oct), [['Home', ['Cleaning', 'Power']]], 'moved in this month; the emptied group is gone');
-      eq(shape(months, db, sep), [['Home', ['Cleaning', 'Power']]], 'and in the past month');
-      eq(db.prepare(`SELECT COUNT(*) n FROM budget_groups WHERE id = ?`).get(bills).n, 0, 'the emptied group is deleted');
+      // Bills is left with no category, but both months adopted it: it stays,
+      // empty, until each month drops it.
+      eq(shape(months, db, oct), [['Bills', []], ['Home', ['Cleaning', 'Power']]], 'moved in this month; the emptied group stays');
+      eq(shape(months, db, sep), [['Bills', []], ['Home', ['Cleaning', 'Power']]], 'and in the past month');
+      months.deleteGroup(db, bills, oct);
+      months.deleteGroup(db, bills, sep);
+      eq(db.prepare(`SELECT COUNT(*) n FROM budget_groups WHERE id = ?`).get(bills).n, 0, 'dropped by every month, the emptied group is deleted');
 
       // The destination already has an item by that name: refused, as a rename would be.
       const bills2 = months.insertGroup(db, { name: 'Bills', kind: 'spend', sort_order: 0, collapsed: 0 });
       months.addItemByName(db, { monthId: oct, groupId: bills2, name: 'Water' });
       const homeWater = months.addItemByName(db, { monthId: sep, groupId: home, name: 'water' });
       throws(() => months.moveItem(db, homeWater, bills2, null), 'merge the categories in Settings', 'move onto a same-named item refused');
-      eq(shape(months, db, sep), [['Bills', []], ['Home', ['Cleaning', 'Power', 'water']]], 'refused move changed nothing');
+      eq(shape(months, db, sep), [['Home', ['Cleaning', 'Power', 'water']]], 'refused move changed nothing');
       db.close();
     }
 
@@ -254,7 +256,7 @@ app.whenReady().then(async () => {
       const old = months.getItemById(db, octTrip).category_id;
 
       months.moveItem(db, octTrip, fun, null, 'fromMonth');
-      eq(shape(months, db, sep), [['Travel', ['Lakeside']], ['Fun', []]], 'September keeps it in Travel');
+      eq(shape(months, db, sep), [['Travel', ['Lakeside']]], 'September keeps it in Travel, and never adopted Fun');
       eq(shape(months, db, oct), [['Travel', []], ['Fun', ['Cinema', 'Lakeside']]], 'October has it in Fun');
       eq(shape(months, db, nov), [['Travel', []], ['Fun', ['Cinema', 'Lakeside']]], 'and so does November, at the end');
       const fresh = months.getItemById(db, octTrip).category_id;
@@ -304,27 +306,74 @@ app.whenReady().then(async () => {
 
       months.deleteItem(db, sepGym);
       eq(catCount(), 0, 'its last line gone, the category is deleted');
-      eq(shape(months, db, sep), [], 'and its group, left with no category, too');
+      eq(shape(months, db, sep), [['Bills', []]], 'its group stays, empty: the month adopted it, not only its lines');
       db.close();
     }
 
-    /* ---- visibility: every active group in every month ---- */
+    /* ---- a month shows exactly the groups it has adopted ---- */
     {
       const db = freshDb();
+      const groupCount = () => db.prepare(`SELECT COUNT(*) n FROM budget_groups`).get().n;
       const sep = months.insertMonth(db, '2026-09');
-      const bills = months.insertGroup(db, { name: 'Bills', kind: 'spend', sort_order: 0, collapsed: 0 });
-      const fun = months.insertGroup(db, { name: 'Fun', kind: 'spend', sort_order: 1, collapsed: 0 });
+      const bills = months.addGroupToMonth(db, sep, 'Bills');
+      const fun = months.addGroupToMonth(db, sep, 'Fun');
       months.addItemByName(db, { monthId: sep, groupId: bills, name: 'Rent' });
-      months.addItemByName(db, { monthId: sep, groupId: fun, name: 'Cinema' });
+      eq(shape(months, db, sep), [['Bills', ['Rent']], ['Fun', []]], 'a month shows the groups it adopted, an empty one too');
 
-      // A month started empty still offers every group, so nothing is re-made.
+      // Start empty: no group at all, every global group on offer.
       const oct = months.insertMonth(db, '2026-10');
-      eq(shape(months, db, oct), [['Bills', []], ['Fun', []]], 'an empty month shows every active group');
+      eq(shape(months, db, oct), [], 'a month created empty lists no groups');
+      eq(months.listUnadoptedGroups(db, oct).map((g) => g.name), ['Bills', 'Fun'], 'every global group is on offer to it');
+      eq(months.listUnadoptedGroups(db, sep).map((g) => g.name), [], 'and none to a month that has them all');
 
-      // An archived group shows only where it still has a line.
-      db.prepare(`UPDATE budget_groups SET archived = 1 WHERE id = ?`).run(fun);
-      eq(shape(months, db, oct), [['Bills', []]], 'an archived group is left out of a month without its lines');
-      eq(shape(months, db, sep), [['Bills', ['Rent']], ['Fun', ['Cinema']]], 'and kept where it has them');
+      // Copying adopts the source month's groups, an empty one included.
+      const nov = months.copyMonth(db, sep, '2026-11', { copyIncome: false });
+      eq(shape(months, db, nov), [['Bills', ['Rent']], ['Fun', []]], "a copied month lists the source's groups");
+
+      // Adopting an existing group by name reuses it, in that month only.
+      eq(months.addGroupToMonth(db, oct, '  fun '), fun, 'adopting by name, however typed, reuses the group');
+      eq(groupCount(), 2, 'so no duplicate is made');
+      eq(shape(months, db, oct), [['Fun', []]], 'October now shows it');
+      eq(months.listUnadoptedGroups(db, oct).map((g) => g.name), ['Bills'], 'and is offered only the rest');
+      const dec = months.insertMonth(db, '2026-12');
+      eq(shape(months, db, dec), [], 'another month is not given it');
+      eq(months.addGroupToMonth(db, oct, 'Fun'), fun, 'adopting a group twice is harmless');
+      eq(shape(months, db, oct), [['Fun', []]], 'and shows it once');
+
+      // A new name is a new global group, adopted by this month only.
+      const car = months.addGroupToMonth(db, dec, 'Car');
+      eq(shape(months, db, dec), [['Car', []]], 'a new name makes a group for this month');
+      eq(shape(months, db, oct), [['Fun', []]], 'without adding it anywhere else');
+
+      // Un-adopting takes it out of this month only.
+      months.deleteGroup(db, bills, nov);
+      eq(shape(months, db, nov), [['Fun', []]], 'un-adopted from November, with its lines there');
+      eq(shape(months, db, sep), [['Bills', ['Rent']], ['Fun', []]], 'September keeps it and its line');
+      eq(months.getGroupById(db, bills).name, 'Bills', 'the global group stays');
+      eq(db.prepare(`SELECT archived FROM budget_groups WHERE id = ?`).get(bills).archived, 0, 'and is not archived');
+      eq(months.listUnadoptedGroups(db, nov).map((g) => g.name), ['Bills', 'Car'], 'November is offered it back');
+      months.deleteGroup(db, fun, oct);
+      eq(shape(months, db, oct), [], 'an empty group un-adopted leaves the month');
+      eq(shape(months, db, sep), [['Bills', ['Rent']], ['Fun', []]], 'and stays where it is adopted');
+
+      // Nothing adopts it any more and it holds no category: the group goes.
+      months.deleteGroup(db, car, dec);
+      eq(db.prepare(`SELECT COUNT(*) n FROM budget_groups WHERE id = ?`).get(car).n, 0, 'a group no month adopts is deleted');
+
+      // A line always shows: a month with a plan line in a group has adopted it,
+      // even when the line's category moved there from another month.
+      const jan = months.insertMonth(db, '2027-01');
+      const travel = months.addGroupToMonth(db, jan, 'Travel');
+      const janRent = months.addItemByName(db, { monthId: jan, groupId: bills, name: 'Rent' });
+      eq(shape(months, db, jan), [['Bills', ['Rent']], ['Travel', []]], 'adding a line adopts its group');
+      months.moveItem(db, janRent, travel, null, 'all');
+      eq(shape(months, db, sep), [['Bills', []], ['Fun', []], ['Travel', ['Rent']]], 'a category moved elsewhere brings its group into every month it has a line in');
+      eq(db.pragma('foreign_key_check'), [], 'no dangling references');
+
+      // Deleting a month takes its adoptions with it.
+      months.addGroupToMonth(db, dec, 'Fun');
+      months.deleteMonth(db, dec);
+      eq(db.prepare(`SELECT COUNT(*) n FROM budget_month_groups WHERE budget_month_id = ?`).get(dec).n, 0, 'a deleted month adopts nothing');
       db.close();
     }
 
@@ -339,35 +388,36 @@ app.whenReady().then(async () => {
       months.addItemByName(db, { monthId: sep, groupId: bills, name: 'Power' });
       months.addItemByName(db, { monthId: oct, groupId: bills, name: 'Rent' });
 
-      // An active group shows in every month, so it can be filled anywhere.
-      eq(shape(months, db, oct), [['Bills', ['Rent']], ['New', []]], 'a new group shows in October');
-      eq(shape(months, db, sep), [['Bills', ['Rent', 'Power']], ['New', []]], 'and in September');
+      // A group shows only in the months that adopted it.
+      eq(shape(months, db, oct), [['Bills', ['Rent']]], 'a group no month adopted shows nowhere');
+      months.adoptGroup(db, sep, fresh);
+      eq(shape(months, db, sep), [['Bills', ['Rent', 'Power']], ['New', []]], 'adopted by September, it shows there, empty');
       months.addItemByName(db, { monthId: oct, groupId: fresh, name: 'Thing' });
-      eq(shape(months, db, sep), [['Bills', ['Rent', 'Power']], ['New', []]], 'a filled group still shows, empty, elsewhere');
+      eq(shape(months, db, oct), [['Bills', ['Rent']], ['New', ['Thing']]], 'a line in it adopts it into October');
+      eq(shape(months, db, sep), [['Bills', ['Rent', 'Power']], ['New', []]], 'and September still shows it empty');
 
       // Rename, kind and collapse are the group's, so every month sees them.
       months.updateGroup(db, bills, { name: 'House', kind: 'debt', collapsed: 1 });
       const sepGroup = months.getMonthTree(db, sep).groups[0];
       eq([sepGroup.name, sepGroup.kind, sepGroup.collapsed], ['House', 'debt', true], 'group edits are global');
 
-      // Deleting from October takes October's lines; September keeps its own.
+      // Deleting from October un-adopts it there and takes October's lines;
+      // September keeps its own, and the group is not archived.
       months.deleteGroup(db, bills, oct);
-      // Still used in September, so the group is archived: it leaves every
-      // month where it has no line, and stays where it has one.
       eq(shape(months, db, oct), [['New', ['Thing']]], 'gone from October');
       eq(shape(months, db, sep), [['House', ['Rent', 'Power']], ['New', []]], 'September untouched');
-      eq(db.prepare(`SELECT archived FROM budget_groups WHERE id = ?`).get(bills), { archived: 1 }, 'still used, so the group is archived');
+      eq(db.prepare(`SELECT archived FROM budget_groups WHERE id = ?`).get(bills), { archived: 0 }, 'still adopted in September, the group is left as it was');
       const nov = months.insertMonth(db, '2026-11');
-      eq(shape(months, db, nov), [['New', []]], 'and a new month leaves it out');
+      eq(shape(months, db, nov), [], 'and a new month adopts nothing');
 
-      // Deleted from the last month that used it, nothing refers to it: gone.
+      // Dropped by the last month that adopted it, nothing refers to it: gone.
       months.deleteGroup(db, bills, sep);
       eq(db.prepare(`SELECT COUNT(*) n FROM budget_groups WHERE id = ?`).get(bills).n, 0, 'unused group deleted');
       eq(db.prepare(`SELECT COUNT(*) n FROM categories`).get().n, 1, 'and its categories with it');
       eq(shape(months, db, sep), [['New', []]], 'September has only the other group');
 
-      // An empty group deleted from any month is simply gone.
-      const empty = months.insertGroup(db, { name: 'Empty', kind: 'spend', sort_order: 2, collapsed: 0 });
+      // An empty group dropped by the only month that had it is simply gone.
+      const empty = months.addGroupToMonth(db, sep, 'Empty');
       months.deleteGroup(db, empty, sep);
       eq(db.prepare(`SELECT COUNT(*) n FROM budget_groups WHERE id = ?`).get(empty).n, 0, 'empty group deleted');
       eq(db.pragma('foreign_key_check'), [], 'no dangling references');
@@ -379,19 +429,19 @@ app.whenReady().then(async () => {
       const db = freshDb();
       const sep = months.insertMonth(db, '2026-09');
       const oct = months.insertMonth(db, '2026-10');
-      const bills = months.addGroupByName(db, 'Bills');
+      const bills = months.addGroupToMonth(db, sep, 'Bills');
       eq(shape(months, db, sep), [['Bills', []]], 'a new name makes a new group');
       eq(months.addGroupByName(db, '  bills '), bills, 'the same name, however typed, is the same group');
       eq(db.prepare(`SELECT COUNT(*) n FROM budget_groups`).get().n, 1, 'so no second one is made');
 
-      // Deleted from October while September still uses it: archived. Adding
-      // it again by name brings it back rather than starting a namesake.
+      // Dropped by October while September still has it. Adding it again by
+      // name brings it back rather than starting a namesake.
       months.addItemByName(db, { monthId: sep, groupId: bills, name: 'Rent' });
       months.addItemByName(db, { monthId: oct, groupId: bills, name: 'Rent' });
       months.deleteGroup(db, bills, oct);
       eq(shape(months, db, oct), [], 'gone from October');
-      eq(months.addGroupByName(db, 'BILLS'), bills, 're-adding finds the archived group');
-      eq(shape(months, db, oct), [['Bills', []]], 'and un-archives it');
+      eq(months.addGroupToMonth(db, oct, 'BILLS'), bills, 're-adding finds the same group');
+      eq(shape(months, db, oct), [['Bills', []]], 'and October adopts it again, without its old lines');
       const fun = months.addGroupByName(db, 'Fun');
       eq(fun !== bills, true, 'another name is another group');
 
@@ -405,7 +455,7 @@ app.whenReady().then(async () => {
       db.close();
     }
 
-    /* ---- adding a line for a category in an archived group un-archives the group ---- */
+    /* ---- a pick from the reusable list brings its group into the month ---- */
     {
       const db = freshDb();
       const sep = months.insertMonth(db, '2026-09');
@@ -414,21 +464,13 @@ app.whenReady().then(async () => {
       const sepIns = months.addItemByName(db, { monthId: sep, groupId: car, name: 'Insurance' });
       months.addItemByName(db, { monthId: sep, groupId: car, name: 'Fuel' });
       months.addItemByName(db, { monthId: oct, groupId: car, name: 'Insurance' });
-      const archived = () => db.prepare(`SELECT archived FROM budget_groups WHERE id = ?`).get(car).archived;
 
-      // A pick from the reusable list brings the group back, as it does its category.
       months.deleteGroup(db, car, oct);
-      eq(archived(), 1, 'deleted from October, Car is archived');
+      eq(shape(months, db, oct), [], 'dropped by October');
       months.addItemForCategory(db, { monthId: oct, categoryId: months.getItemById(db, sepIns).category_id });
-      eq(archived(), 0, 'picking one of its categories un-archives the group');
+      eq(shape(months, db, oct), [['Car', ['Insurance']]], 'picking one of its categories adopts the group again');
       const nov = months.insertMonth(db, '2026-11');
-      eq(shape(months, db, nov), [['Car', []]], 'so new months offer it again');
-
-      // So does adding by name into it.
-      months.deleteGroup(db, car, oct);
-      eq(archived(), 1, 'archived again');
-      months.addItemByName(db, { monthId: oct, groupId: car, name: 'fuel' });
-      eq(archived(), 0, 'adding by name into it un-archives the group');
+      eq(shape(months, db, nov), [], 'and no other month');
       db.close();
     }
 
@@ -536,12 +578,13 @@ app.whenReady().then(async () => {
       const impact = categories.mergeCategories(db, food, groceries);
       eq(impact, { entries: 3, months: 2 }, 'reports the entries and months it moved');
 
-      // Home is left with no category, so it is deleted, as after deleting its last item.
-      eq(shape(months, db, sep), [['Bills', ['Groceries']]], 'September\'s line now reads Groceries, in its group');
-      eq(db.prepare(`SELECT COUNT(*) n FROM budget_groups WHERE id = ?`).get(home).n, 0, 'the emptied group is deleted');
+      // Home is left with no category, but the months that adopted it still
+      // show it, empty, as after deleting its last item.
+      eq(shape(months, db, sep), [['Bills', ['Groceries']], ['Home', []]], 'September\'s line now reads Groceries, in its group');
+      eq(db.prepare(`SELECT COUNT(*) n FROM budget_groups WHERE id = ?`).get(home).n, 1, 'the emptied group stays while a month adopts it');
       eq(months.getItemById(db, sepFood).allocated, 100, 'a month only A had keeps its line and amount');
       eq(months.getItemById(db, sepFood).actuals.length, 2, 'and its entries');
-      eq(shape(months, db, oct), [['Bills', ['Rent', 'Groceries']]], 'October has one Groceries line');
+      eq(shape(months, db, oct), [['Bills', ['Rent', 'Groceries']], ['Home', []]], 'October has one Groceries line');
       const octLine = months.getItemById(db, octGroc);
       eq(octLine.allocated, 300, 'the shared month sums the planned amounts');
       eq(octLine.actuals.length, 2, 'and holds both lines\' entries');
@@ -597,7 +640,7 @@ app.whenReady().then(async () => {
 
       // Picking one adds a line for THAT category, in its own group.
       const picked = months.addItemForCategory(db, { monthId: oct, categoryId: cands[0].categoryId, planned_cents: 4000 });
-      eq(shape(months, db, oct), [['Bills', ['Rent']], ['Car', ['Insurance']], ['Home', []]], 'the pick lands in its own group');
+      eq(shape(months, db, oct), [['Bills', ['Rent']], ['Car', ['Insurance']]], 'the pick lands in its own group, which October adopts');
       eq(months.reusableItemCandidates(db, oct, 'insurance').map((c) => c.groupName), ['Home'], 'and leaves the list');
 
       // An entry logged under a renamed category still finds its line.

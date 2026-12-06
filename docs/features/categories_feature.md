@@ -1,6 +1,6 @@
 # Feature: categories
 
-**PRs:** [#32](../pr-overview/pr32-categories_overview.md) · **Decisions:** [rename from this month](../key-decisions/2026-11-29-rename-from-this-month_decisions.md) · **Used by:** [upload transactions](upload-transactions_feature.md)
+**PRs:** [#32](../pr-overview/pr32-categories_overview.md) · **Decisions:** [rename from this month](../key-decisions/2026-11-29-rename-from-this-month_decisions.md), [a month adopts the groups it shows](../key-decisions/2026-12-06-month-adopts-groups_decisions.md) · **Used by:** [upload transactions](upload-transactions_feature.md)
 
 ## Context
 
@@ -22,12 +22,14 @@ A budget line such as "Groceries" recurs every month, but the app used to store 
 ```mermaid
 erDiagram
     budget_groups ||--o{ categories : contains
+    budget_months ||--o{ budget_month_groups : adopts
+    budget_groups ||--o{ budget_month_groups : "adopted by"
     categories ||--o{ budget_items : "one plan line per month"
     budget_months ||--o{ budget_items : has
     budget_items ||--o{ budget_item_actual_entries : "spending against it"
 ```
 
-- **Groups** ("Daily living") are shared by all months.
+- **Groups** ("Daily living") are shared by all months: name, icon, kind and order are the same everywhere. Each month **adopts** the groups it shows (`budget_month_groups`, migration 15), and always has the groups its plan lines are in.
 - **Categories** ("Groceries") belong to a group and are shared by all months.
 - **Plan lines** (`budget_items`) are one category's planned amount in one month, unique per (month, category).
 - **Entries** record spending against a plan line, so each entry knows both its month and its category.
@@ -39,10 +41,11 @@ erDiagram
 | … and pick "Every month" | The category changes in every month, past ones included |
 | … and pick "From this month on" | A new category (same default account; same group just after the old one, or the end of the new group) takes this month's and later months' lines, their entries, and upload rows categorised as the old one in uploads for those months. Earlier months keep the old category. |
 | Delete a line from a month | Only that month's line goes; the category is deleted once nothing uses it |
-| Delete a group from a month | That month's lines go; the group is archived if other months use it, deleted otherwise |
+| Add a group to a month | The month adopts the group by that name, or a new one; no other month changes |
+| Remove a group from a month | That month's lines go and the month stops showing it; other months keep it. A group no month has and no category uses is deleted |
 | Archive a category | Hidden from pickers and new months; history kept |
 | Merge A into B | Lines and entries move to B; same-month lines are summed; A is deleted |
-| Start a new month | Copies the plan lines of non-archived categories |
+| Start a new month | Copying adopts the source month's groups and copies the plan lines of non-archived categories; Start empty adopts no groups |
 
 A split, in months M-1, M and M+1, renaming in M:
 
@@ -102,3 +105,4 @@ Existing databases were converted by migration 8, which runs after an automatic 
 | 2026-10-18 | #32 | Feature introduced. |
 | 2026-11-29 | staging | Renaming or moving a line an earlier month has asks "From this month on" or "Every month"; the first splits the category at that month. |
 | 2026-12-01 | staging | Settings → Categories folds by group (each heading is a disclosure that shows the group's count while folded) or all at once (Collapse all / Expand all). |
+| 2026-12-06 | staging | A month adopts the groups it shows (migration 15). Removing a group from a month no longer archives it, and an emptied group stays in the months that adopted it. See [decisions](../key-decisions/2026-12-06-month-adopts-groups_decisions.md). |

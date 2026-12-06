@@ -14,7 +14,7 @@ New to the codebase? Read the **feature** docs first; they explain a whole featu
 |---|---|---|
 | Bank connection | [bank-connection](features/bank-connection_feature.md) | BankSync key, link accounts, fetch into an upload |
 | Categories | [categories](features/categories_feature.md) | #32, rename from this month |
-| Month Budget | [month-budget](features/month-budget_feature.md) | counting period, group icons, figures, panels, two columns |
+| Month Budget | [month-budget](features/month-budget_feature.md) | counting period, group icons, figures, panels, two columns, adopted groups |
 | Dashboard | [dashboard](features/dashboard_feature.md) | cards, swap, titles, spending by group, savings choices |
 | Settings | [settings](features/settings_feature.md) | hub of categories |
 | Upload transactions | [upload-transactions](features/upload-transactions_feature.md) | #32, #33, #37, #47, refunds, previous-month dates, one drop zone |
@@ -43,6 +43,7 @@ New to the codebase? Read the **feature** docs first; they explain a whole featu
 | 2026-12-06 | Several bank accounts into one account | Bank connection | [decisions](key-decisions/2026-12-06-bank-account-pots_decisions.md) |
 | 2026-12-06 | The slate palette and quieter figure cards | Month Budget, every screen | [decisions](key-decisions/2026-12-06-slate-palette_decisions.md) |
 | 2026-12-06 | Statements first, and Fetch from bank's dates | Upload transactions, Bank connection | [decisions](key-decisions/2026-12-06-fetch-from-bank-second_decisions.md) |
+| 2026-12-06 | A month adopts the groups it shows | Month Budget, Categories | [decisions](key-decisions/2026-12-06-month-adopts-groups_decisions.md) |
 
 ### Pull requests (until 2026-10-30)
 
