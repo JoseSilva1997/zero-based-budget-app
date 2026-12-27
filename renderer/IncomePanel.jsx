@@ -10,6 +10,8 @@ import { Avatar, EmptyState, FieldChip, Icons, MoneyInput, Sheet, TextInline } f
 import { evalMoney, fmt, isExpr, moneyBackNote, monthIncome, monthLabel } from './lib/index.js';
 import { useStore } from './store.jsx';
 
+const WIDTH = { key: "income", width: 480, min: 400 };
+
 function IncomeSheet({ mo, month, currency, members, dispatch, onClose }) {
   const { toast } = useStore();
   const [memberId, setMemberId] = useState(members[0] ? members[0].id : "");
@@ -54,7 +56,7 @@ function IncomeSheet({ mo, month, currency, members, dispatch, onClose }) {
   const onEnter = (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } };
 
   return (
-    <Sheet label="Income" className="quick-sheet" closeLabel="Close income" onClose={onClose}
+    <Sheet label="Income" className="quick-sheet" resize={WIDTH} closeLabel="Close income" onClose={onClose}
       head={
         <div className="qe-head-id">
           <div className="qe-head-title">Income</div>

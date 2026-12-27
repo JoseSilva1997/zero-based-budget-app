@@ -153,6 +153,8 @@ The git tags are the record of what has shipped: the next version is the highest
 | `npm run rebuild` | Rebuild the native `better-sqlite3` module for Electron. |
 | `npm start` | Build everything, then launch Electron. |
 | `npm test` | Build, then run the Electron test suites in `tests/`. |
+| `npm run preview` | The app's screens in a browser, on an invented budget. See [Browser preview](#browser-preview). |
+| `npm run preview:mine` | The same, on a copy of the budget `npm run dev` uses. |
 | `npm run dev:update` | Dev loop with a faked update, to see the update banner. |
 | `npm run dev:update:downloaded` | As above, starting from an update that is ready to install. |
 
@@ -179,6 +181,41 @@ HB_REAL_DATA=1 npm start
 In PowerShell: `$env:HB_REAL_DATA=1; npm start`. An explicit
 `--user-data-dir=<folder>` (as the screenshot skill passes) always wins, and the
 tests set their own folder.
+
+### Browser preview
+
+```bash
+npm run preview
+```
+
+This serves the real screens at <http://localhost:5178>, for working on the UI
+in a browser. It runs the app's own IPC handlers over a throwaway database in
+`.preview/`, rewritten with an invented three-month budget at every start, so it
+never opens your data. `HB_PREVIEW_PORT` picks another port.
+
+- Saving a stylesheet updates the page in place. Saving a `.jsx` file reloads it
+  and returns to the same screen, side panel, Settings page and scroll position.
+- Changes to `main/`, `preload/`, `shared/` or `database/` need a restart.
+- Restoring a backup, choosing a cloud folder, opening the data folder,
+  updates, and connecting a bank answer "not available in the browser preview".
+- Check a finished change in the app itself too, with `npm run dev`.
+
+To iterate with [Impeccable](https://github.com/pbakaus/impeccable)'s live mode,
+start the preview first, then run `/impeccable live`. It reads
+[PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md), and needs this
+`.impeccable/live/config.json`, which is not committed:
+
+```json
+{
+  "files": [".preview/www/index.html"],
+  "insertBefore": "</body>",
+  "commentSyntax": "html",
+  "cspChecked": true
+}
+```
+
+Restarting the preview rewrites that page, so run `/impeccable live` again
+afterwards.
 
 ### Seeing the update banner
 

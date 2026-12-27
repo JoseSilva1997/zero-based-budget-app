@@ -13,13 +13,12 @@
        each refusal on its file's line, sets an account's bank up on that
        line when a statement needs one and retries the file, and goes on to
        Review once every file is in (straight there when none is held);
-     - the review is one list with a separator per account, label chips
-       coloured by severity, blocked rows sunk and inert, filter chips across
-       every account, the rows outside the month folded away, and every
-       transfer in one closed section at the foot, under its account;
+     - the review is a rail of categories and a page for one of them, where a
+       tick puts a transaction in it; what belongs to no category is on
+       Everything else;
      - every decision (name, category, transfer, tick, "Same as existing")
        goes through importUpdateRow and the review is read again;
-     - the over-plan line is computed locally, Confirm imports and refreshes
+     - a category's figures follow every tick, Confirm imports and refreshes
        the month, and Undo puts an import back to pending;
      - the box puts the statements first and Fetch from bank under them, and
        the fetch section stays, greyed with a line saying what to do in
@@ -53,7 +52,7 @@ import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { StoreProvider, useStore } from './renderer/store.jsx';
 import { UploadSheet } from './renderer/Upload.jsx';
-import { confirmReceipt, fetchWindow, importOutcome, onlyOutOfMonth, splitTransfers, willReturn } from './renderer/lib/imports.js';
+import { confirmReceipt, fetchWindow, importOutcome, filterChoices, matchesFilters, matchesSearch, sortReview, transferLines, withinADay, willReturn } from './renderer/lib/imports.js';
 
 const results = [];
 const check = (name, cond, msg) => results.push({ name, ok: !!cond, msg: cond ? '' : (msg || '') });
@@ -109,8 +108,8 @@ const row = (id, accountId, o = {}) => ({
   amountCents: 'amountCents' in o ? o.amountCents : 1000, direction: o.direction || 'debit',
   descriptorRaw: (o.name || 'SHOP').toUpperCase(), descriptorClean: (o.name || 'SHOP').toUpperCase(),
   features: {}, parseError: o.parseError || null, notCompleted: false,
-  categoryId: 'categoryId' in o ? o.categoryId : 11, name: o.name || 'Shop', kind: o.kind || 'spend',
-  included: !!o.included, teaches: !!o.teaches, prediction: null, labels: o.labels || [], duplicates: o.duplicates || [],
+  categoryId: 'categoryId' in o ? o.categoryId : 11, name: o.name || 'Shop', kind: o.kind || 'spend', kind0: o.kind || 'spend', labels0: o.labels || [],
+  included: !!o.included, teaches: !!o.teaches, prediction: null, transferMatch: o.transferMatch || null, maybeTransfer: !!o.maybeTransfer, transferOptions: o.transferOptions || [], labels: o.labels || [], duplicates: o.duplicates || [],
   writesAs: o.writesAs || (o.direction === 'credit' ? 'money_back' : 'entry'),
   refund: o.refund || null, refundCandidates: o.refundCandidates || [],
   decisions: { categoryId: null, name: null, kind: null, included: null, linkedEntryId: o.linkedEntryId || null, refundOf: null },
@@ -131,15 +130,15 @@ const reviewRows = () => [
   row(9, 2, { name: 'Pending', amountCents: 2000, labels: [L.pending] }),
   row(10, 2, { name: 'GARBLED', categoryId: null, amountCents: null, spentOn: null, parseError: 'The amount "x" is not a number.', labels: [L.parse] }),
   row(11, 2, { name: 'Card shop', categoryId: 14, amountCents: 1500, labels: [L.nim], teaches: true }),
-  row(12, 2, { name: 'To savings', kind: 'transfer', categoryId: null, amountCents: 10000, labels: [L.transfer] }),
+  row(12, 2, { name: 'To savings', kind: 'transfer', transferOptions: [16], categoryId: null, amountCents: 10000, labels: [L.transfer] }),
   row(13, 2, { name: 'Florist', categoryId: 14, amountCents: 2500, included: true }),
-  row(14, 2, { name: 'Mystery', categoryId: null, amountCents: 700, labels: [L.uncat] }),
+  row(14, 2, { name: 'Mystery', maybeTransfer: true, transferOptions: [16, 8], categoryId: null, amountCents: 700, labels: [L.uncat] }),
   row(15, 2, { name: 'Shell refund', categoryId: 13, amountCents: 1000, direction: 'credit', writesAs: 'refund', included: true, labels: [L.refund],
     refund: { purchase: shellBuy, suggested: true }, refundCandidates: [shellBuy, jacketBuy] }),
   row(16, 2, { name: 'Cashback', categoryId: null, amountCents: 300, direction: 'credit', labels: [L.credit] }),
   // A transfer on Main as well as Joint's, and Travel's only row is one.
-  row(17, 1, { name: 'To joint', kind: 'transfer', categoryId: null, amountCents: 20000, labels: [L.transfer] }),
-  row(18, 3, { name: 'Travel top-up', kind: 'transfer', categoryId: null, amountCents: 5000, labels: [L.transfer] }),
+  row(17, 1, { name: 'To travel', kind: 'transfer', transferMatch: { accountName: 'Travel', on: '2026-10-06', rowId: 18 }, categoryId: null, amountCents: 20000, labels: [L.transfer] }),
+  row(18, 3, { name: 'Travel top-up', kind: 'transfer', direction: 'credit', spentOn: '2026-10-06', transferMatch: { accountName: 'Main', on: '2026-10-05', rowId: 17 }, categoryId: null, amountCents: 20000, labels: [L.transfer] }),
 ];
 
 const review = () => ({
@@ -176,6 +175,7 @@ window.api = {
         if (k !== 'linkedEntryId' && v !== null) next[k] = v;
       }
       if (patch.kind === 'transfer') next.labels = [...r.labels.filter((l) => l.key !== 'transfer'), L.transfer];
+      if (patch.kind === null) { next.kind = r.kind0; next.labels = r.labels0; }
       if (patch.kind === 'spend') next.labels = r.labels.filter((l) => l.key !== 'transfer');
       return next;
     });
@@ -403,22 +403,40 @@ function unitTests() {
   check('unit: with nothing imported, only what was learnt',
     confirmReceipt({ entries: 0, totalCents: 0, linked: 0, linesCreated: 0, learnt: 3 }, pounds) === 'Learnt 3 categories.',
     confirmReceipt({ entries: 0, totalCents: 0, linked: 0, linesCreated: 0, learnt: 3 }, pounds));
-  // "No category" is an amber chip but not a reason to look: a row with no
-  // category outside the month still folds, as most of a long statement does.
-  check('unit: a row outside the month with no category yet still folds',
-    onlyOutOfMonth({ labels: [lbl('uncategorised', 'warn'), lbl('out_of_month', 'warn')] }));
-  check('unit: one with another warning does not',
-    !onlyOutOfMonth({ labels: [lbl('possible_duplicate', 'warn'), lbl('out_of_month', 'warn')] }));
-  // Transfers leave their accounts for one section of their own.
-  const A = { account: { id: 1 } }, B = { account: { id: 2 } }, C = { account: { id: 3 } };
-  const t = (id) => ({ id, kind: 'transfer' }), sp = (id) => ({ id, kind: 'spend' });
-  const split = splitTransfers([{ entry: A, rows: [sp(1), t(2), sp(3)] }, { entry: B, rows: [t(4), t(5)] }, { entry: C, rows: [sp(6)] }]);
-  const ids = (list) => list.map((s) => s.entry.account.id + ':' + s.rows.map((r) => r.id).join('.')).join(' ');
-  check('unit: splitTransfers keeps each account its own rows, in order', ids(split.sections) === '1:1.3 3:6', ids(split.sections));
-  check('unit: and gathers the transfers by account, in account order', ids(split.transfers) === '1:2 2:4.5', ids(split.transfers));
-  check('unit: an account of only transfers has no section of its own', !split.sections.some((s) => s.entry === B));
-  const empty = splitTransfers([{ entry: A, rows: [] }]);
-  check('unit: nothing in, nothing out', empty.sections.length === 0 && empty.transfers.length === 0, JSON.stringify(empty));
+  // Searching a long list, by name or amount.
+  const found = (q) => [['Tesco 24', 3600], ['Rent', 123450], ['Cafe', 1236], ['Bad', null]].filter(([name, amountCents]) => matchesSearch({ name, amountCents }, q)).map(([n]) => n).join();
+  check('unit: search finds a name', found('ten') === '' && found('tes') === 'Tesco 24', found('tes'));
+  check('unit: or an amount, from its first digit', found('36') === 'Tesco 24' && found('12') === 'Rent,Cafe' && found('12.36') === 'Cafe', found('12'));
+  check('unit: however the amount is written', ['1,234.50', '£1234.5', '−$1,234', '- 1234.'].every((q) => found(q) === 'Rent'), ['1,234.50', '£1234.5', '−$1,234', '- 1234.'].map(found).join('|'));
+  check('unit: a number in a name still counts, and an empty search finds all', found('24') === 'Tesco 24' && found(' ').split(',').length === 4, found('24'));
+  check('unit: withinADay leaves the weekend out', [['04', '05'], ['04', '07'], ['07', '05'], ['04', '06'], ['03', '07'], ['08', '10']].map(([a, b]) => withinADay('2026-09-' + a, '2026-09-' + b)).join() === 'true,true,true,false,false,false');
+  const fr = [{ spentOn: '2026-10-30', amountCents: 500, account: 'A' }, { spentOn: '2026-11-01', amountCents: 90000, account: 'B' }, { spentOn: null, amountCents: 500, account: 'A' }];
+  const fc = filterChoices(fr);
+  check('unit: filterChoices gives every day, each amount once, each account', JSON.stringify(fc) === '{"days":["2026-10-30","2026-10-31","2026-11-01"],"amounts":[500,90000],"accounts":["A","B"]}', JSON.stringify(fc));
+  const kept = (f) => fr.map((r) => +matchesFilters(r, { days: null, amounts: null, accounts: [], ...f })).join('');
+  check('unit: matchesFilters needs every filter set, ends included', [kept({}), kept({ days: ['2026-10-30', '2026-10-31'] }), kept({ amounts: [500, 500] }), kept({ accounts: ['B'] }), kept({ accounts: ['B'], amounts: [500, 500] })].join() === '111,100,101,010,000');
+  // Transfers, one line each.
+  const half = (id, direction, account, m) => ({ id, direction, account, spentOn: '2026-10-05', amountCents: 100, name: 'x', transferMatch: m });
+  const tl = transferLines([half(1, 'credit', 'B', { accountName: 'A', on: '2026-10-04', rowId: 2 }), half(2, 'debit', 'A', { accountName: 'B', on: '2026-10-05', rowId: 1 }),
+    half(3, 'credit', 'B', { accountName: 'C', on: '2026-10-03', rowId: null }), half(4, 'debit', 'A', { accountName: 'B', on: null, rowId: null }), half(5, 'debit', 'A', null)]);
+  check('unit: transferLines joins halves, money out first', tl.pairs.map((p) => [p.from, p.to, p.whole, p.rows.map((r) => r.id).join('+')].join()).join('|') === 'A,B,true,2+1|C,B,false,3' && tl.lone.map((r) => r.id).join() === '4,5', JSON.stringify(tl));
+  // Where each row of the review belongs.
+  const place = (id, o) => r({ id, direction: 'debit', spentOn: '2026-10-0' + id, ...o, decisions: { linkedEntryId: null, included: null, ...(o && o.decisions) } });
+  const rv = { plan, categories, accounts: [{ account: { name: 'Main' }, rows: [
+    place(1, {}), place(2, { included: false, labels: [lbl('low_confidence', 'warn')] }), place(3, { included: false, decisions: { included: false } }),
+    place(4, { kind: 'transfer' }), place(5, { decisions: { linkedEntryId: 900 } }), place(6, { included: false, labels: [lbl('parse_error', 'block')] }),
+    place(7, { included: false, labels: [lbl('out_of_month', 'warn')] }), place(8, { direction: 'credit', writesAs: 'money_back', categoryId: null }),
+    place(9, { categoryId: 99 }),
+  ] }] };
+  const ids = (list) => list.map((x) => x.id).join();
+  const so = sortReview(rv);
+  const groc = so.cats.find((c) => c.id === 11);
+  check('unit: sortReview puts each row in one place', [groc.rows, so.waiting, so.leftOut, so.transfers, so.matched, so.refused, so.outside, so.moneyBack].map(ids).join('|') === '1|2|3|4|5|6|7|8', [groc.rows, so.waiting, so.leftOut, so.transfers, so.matched, so.refused, so.outside, so.moneyBack].map(ids).join('|'));
+  check('unit: an unsure guess is probable, and still waiting', ids(groc.probable) === '2', ids(groc.probable));
+  check('unit: a row going to a category the review does not list still has a page', ids((so.cats.find((c) => c.id === 99) || { rows: [] }).rows) === '9');
+  const af = sortReview(rv, new Set([2, 3]));
+  check('unit: a row set aside waits, and is not offered back', ids(af.waiting) === '3,2' && af.leftOut.length === 0 && af.cats.find((c) => c.id === 11).probable.length === 0, ids(af.waiting));
+  check('unit: what the month will have spent', groc.beforeCents === 28000 && groc.afterCents === 29000 && !groc.over, JSON.stringify(groc));
   // The dates Fetch from bank offers: from the 1st of the month before ('min')
   // to the month's last day or today, whichever comes first ('max'). It starts
   // on the 1st and ends on the last Friday, or on 'max' if that is sooner.
@@ -579,272 +597,259 @@ async function runSuite() {
   server.rows = reviewRows();
   await mount();
   check('reopens on Review', !!document.querySelector('[data-review]') && !box(), text().slice(0, 300));
-  const sections = () => [...document.querySelectorAll('[data-account-section]')];
-  const section = (id) => document.querySelector('[data-account-section="' + id + '"]');
-  check('one merged list, a section per account with rows', sections().map((x) => x.getAttribute('data-account-section')).join(',') === '1,2', sections().length + '');
-  const sep = (id) => section(id) && section(id).querySelector('[data-account-separator]');
-  check('a separator names the account and its bank', sep(1) && /Main/.test(sep(1).textContent) && /Lloyds/.test(sep(1).textContent), sep(1) && sep(1).textContent);
-  check('with a quiet row count, its transfers left out', sep(1) && /8 rows/.test(sep(1).textContent) && sep(2) && /7 rows/.test(sep(2).textContent), (sep(1) && sep(1).textContent) + ' / ' + (sep(2) && sep(2).textContent));
-  check('the second account names its bank too', sep(2) && /Joint/.test(sep(2).textContent) && /NatWest Joint/.test(sep(2).textContent), sep(2) && sep(2).textContent);
   const rowEl = (id) => document.querySelector('[data-row-id="' + id + '"]');
-  const tickOf12 = () => rowEl(12) && rowEl(12).querySelector('input[type="checkbox"]');
-  check('a row shows its date, name and amount', rowEl(1) && /3 Oct/.test(rowEl(1).textContent) && rowEl(1).querySelector('input[aria-label="Name for Tesco"]') && rowEl(1).textContent.includes('−£42.10'), rowEl(1) && rowEl(1).textContent);
-
-  /* ---- 4b. transfers sit in their own section, at the foot ----------- */
-  const transfers = () => document.querySelector('[data-transfers]');
-  const transfersFold = () => transfers() && transfers().querySelector('button[data-transfers-fold]');
-  const transfersGroup = (id) => transfers() && transfers().querySelector('[data-transfers-account="' + id + '"]');
-  const openTransfers = async () => { if (transfersFold() && transfersFold().getAttribute('aria-expanded') !== 'true') await press(transfersFold(), 'the Transfers disclosure'); };
-  check('one Transfers section, inside the list', document.querySelectorAll('[data-transfers]').length === 1 && document.querySelector('.upload-list').contains(transfers()), String(document.querySelectorAll('[data-transfers]').length));
-  check('after every account section', transfers() && sections().every((x) => x.compareDocumentPosition(transfers()) & Node.DOCUMENT_POSITION_FOLLOWING));
-  check('no transfer is left among its account rows', ![12, 17].some((id) => sections().some((x) => x.querySelector('[data-row-id="' + id + '"]'))), sections().map((x) => x.textContent).join(' / '));
-  check('an account of only transfers draws no section', !section(3), sections().length + '');
-  check('the section is a disclosure with its count', transfersFold() && transfersFold().textContent.trim() === '3 transfers', transfersFold() && transfersFold().textContent);
-  check('closed by default', transfersFold() && transfersFold().getAttribute('aria-expanded') === 'false' && ![12, 17, 18].some((id) => rowEl(id)), transfers() && transfers().innerHTML.slice(0, 300));
-  await press(transfersFold(), 'the Transfers disclosure');
-  check('opening it shows every transfer', transfersFold().getAttribute('aria-expanded') === 'true' && [12, 17, 18].every((id) => transfers().contains(rowEl(id))), transfers().textContent);
-  check('each under the account it came from', transfersGroup(1) && transfersGroup(1).contains(rowEl(17)) && /Main/.test(transfersGroup(1).querySelector('[data-transfers-account-name]').textContent)
-    && transfersGroup(2) && transfersGroup(2).contains(rowEl(12)) && /Joint/.test(transfersGroup(2).querySelector('[data-transfers-account-name]').textContent)
-    && transfersGroup(3) && transfersGroup(3).contains(rowEl(18)) && /Travel/.test(transfersGroup(3).querySelector('[data-transfers-account-name]').textContent), transfers().textContent);
-  check('the accounts in their own order', [...transfers().querySelectorAll('[data-transfers-account]')].map((g) => g.getAttribute('data-transfers-account')).join() === '1,2,3');
-  check('a transfer row is drawn as before, its tick and menu there', tickOf12() && !tickOf12().checked && rowEl(12).querySelector('button[data-row-menu]'), rowEl(12) && rowEl(12).outerHTML.slice(0, 300));
-  await press(transfersFold(), 'the Transfers disclosure again');
-  check('and it closes again', transfersFold().getAttribute('aria-expanded') === 'false' && ![12, 17, 18].some((id) => rowEl(id)));
-
-  /* ---- 5. label chips, coloured by severity -------------------------- */
+  const stop = (key) => document.querySelector('[data-category="' + key + '"]');
+  const goTo = async (key) => press(stop(key), 'the category ' + key);
+  const block = (title) => document.querySelector('.sort-page section[aria-label="' + title + '"]');
+  const idsIn = (title) => (block(title) ? [...block(title).querySelectorAll('[data-row-id]')].map((r) => Number(r.getAttribute('data-row-id'))).join() : 'none');
+  const tickOf = (id) => rowEl(id) && rowEl(id).querySelector('input[type="checkbox"]');
+  const answer = (id, key) => rowEl(id) && rowEl(id).querySelector('[data-answer="' + key + '"]');
   const chips = (id) => (rowEl(id) ? [...rowEl(id).querySelectorAll('.upload-chip')] : []);
-  check('a warn label is an amber chip with its text', chips(4).length === 1 && chips(4)[0].classList.contains('is-warn') && chips(4)[0].textContent === 'Check category', chips(4).map((c) => c.className + ':' + c.textContent).join());
-  check('a block label is an ember chip', chips(2).length === 1 && chips(2)[0].classList.contains('is-block') && chips(2)[0].textContent === 'Already imported', chips(2).map((c) => c.className).join());
-  await openTransfers();
-  check('an info label is a neutral chip', chips(12).length === 1 && chips(12)[0].classList.contains('is-info') && chips(12)[0].textContent === 'Transfer', chips(12).map((c) => c.className).join());
-  check('an ok row has no chip', chips(1).length === 0, chips(1).length + '');
-  check('a row with no category wears an amber chip, not an ember one', chips(14).length === 1 && chips(14)[0].classList.contains('is-warn') && chips(14)[0].textContent === 'No category', chips(14).map((c) => c.className).join());
-  check('a row that could not be read carries its reason on the chip', chips(10)[0] && chips(10)[0].title === 'The amount "x" is not a number.', chips(10)[0] && chips(10)[0].title);
-
-  /* ---- 6. blocked rows sink and are inert ---------------------------- */
-  const order = (id) => [...section(id).querySelectorAll('[data-row-id]')].map((r) => Number(r.getAttribute('data-row-id')));
-  const sunk = (id, blockedIds) => {
-    const o = order(id);
-    const firstBlocked = Math.min(...blockedIds.map((b) => o.indexOf(b)));
-    return blockedIds.every((b) => o.includes(b)) && o.slice(firstBlocked).every((r) => blockedIds.includes(r));
-  };
-  check('a blocked row sinks to the bottom of its section', sunk(1, [2]), order(1).join());
-  check('in every section', sunk(2, [9, 10]), order(2).join());
-  check('and otherwise keeps the statement order', order(2).slice(0, 3).join() === '11,13,14', order(2).join());
-  check('a blocked row is dimmed', rowEl(2).classList.contains('is-blocked'));
-  check('its tick cannot be ticked', rowEl(2).querySelector('input[type="checkbox"]').disabled && !rowEl(2).querySelector('input[type="checkbox"]').checked);
-  check('nor its category changed', rowEl(2).querySelector('select').disabled);
-  check('a row blocked only for want of a category stays where it is', order(2).join() === '11,13,14,15,16,9,10', order(2).join());
-  check('not dimmed, its category still to be picked', rowEl(14) && !rowEl(14).classList.contains('is-blocked') && !rowEl(14).querySelector('select').disabled, rowEl(14) && rowEl(14).className);
-  check('but not tickable until it has one', rowEl(14) && rowEl(14).querySelector('input[type="checkbox"]').disabled);
-  check('an unblocked row stays live', !rowEl(1).classList.contains('is-blocked') && !rowEl(1).querySelector('input[type="checkbox"]').disabled);
-
-  /* ---- 7. filter chips across every account ------------------------- */
-  const filter = (key) => document.querySelector('[data-filter="' + key + '"]');
-  check('a filter chip per label, with its count', filter('possible_duplicate') && filter('possible_duplicate').textContent === 'Possible duplicate · 1', filter('possible_duplicate') && filter('possible_duplicate').textContent);
-  check('counted across every account', filter('out_of_month') && filter('out_of_month').textContent === 'Outside this month · 3' && filter('transfer') && /· 3$/.test(filter('transfer').textContent), filter('out_of_month') && filter('out_of_month').textContent);
-  check('the filter row sits above the list', (() => { const f = document.querySelector('[data-filters]'); const l = document.querySelector('[data-account-section]'); return f && l && (f.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING); })());
-  check('no chip for ok', !filter('ok'));
-  await press(filter('possible_duplicate'), 'the Possible duplicate filter');
-  const visibleRows = () => [...document.querySelectorAll('[data-row-id]')].map((r) => Number(r.getAttribute('data-row-id')));
-  check('filtering keeps only the rows carrying that label', visibleRows().join() === '8', visibleRows().join());
-  check('the chip says it is on', filter('possible_duplicate').getAttribute('aria-pressed') === 'true');
-  check('a section with nothing left drops out', !section(2), sections().length + '');
-  check('and with no transfer found, there is no Transfers section', !transfers());
-  await press(filter('transfer'), 'the Transfer filter');
-  check('filtering for transfers shows them in their section, open', !sections().length && transfersFold() && transfersFold().getAttribute('aria-expanded') === 'true'
-    && transfersFold().textContent.trim() === '3 transfers' && visibleRows().join() === '17,12,18', visibleRows().join() + ' / ' + (transfers() && transfers().innerHTML.slice(0, 300)));
-  await press(transfersFold(), 'the Transfers disclosure, under a filter');
-  check('which still closes on a click', transfersFold().getAttribute('aria-expanded') === 'false' && visibleRows().length === 0, visibleRows().join());
-  await press(filter('transfer'), 'the Transfer filter again');
-  check('clearing the filter leaves the section closed again', transfersFold() && transfersFold().getAttribute('aria-expanded') === 'false' && !rowEl(12), transfersFold() && transfersFold().outerHTML);
-  await press(filter('not_in_month'), 'the Not in this month filter');
-  check('another label filters across accounts too', visibleRows().join() === '11', visibleRows().join());
-  await press(filter('not_in_month'), 'the Not in this month filter again');
-  check('pressing it again shows everything', visibleRows().length >= 10 && !!section(2), visibleRows().join());
-
-  /* ---- 8. rows outside the month fold away -------------------------- */
-  const fold = (id) => section(id) && section(id).querySelector('[data-out-of-month]');
-  check('rows whose only warning is the month fold under a disclosure', fold(1) && fold(1).textContent.includes('3 rows outside this month'), fold(1) && fold(1).textContent);
-  check('closed by default', fold(1) && fold(1).getAttribute('aria-expanded') === 'false' && ![5, 6, 7].some((id) => rowEl(id)), visibleRows().join());
-  check('the rest of the section is still there', [1, 3, 4, 8, 2].every((id) => rowEl(id)), visibleRows().join());
-  check('a section with none has no disclosure', !fold(2));
-  await press(fold(1), 'the outside-this-month disclosure');
-  check('opening it shows them', fold(1).getAttribute('aria-expanded') === 'true' && [5, 6, 7].every((id) => rowEl(id)), visibleRows().join());
-  await press(fold(1), 'the disclosure again');
-  check('and it closes again', ![5, 6, 7].some((id) => rowEl(id)), visibleRows().join());
-  await press(filter('out_of_month'), 'the Outside this month filter');
-  check('filtering for them shows them without the fold', !fold(1) && visibleRows().join() === '5,6,7', visibleRows().join());
-  await press(filter('out_of_month'), 'the Outside this month filter again');
-
-  /* ---- 9. decisions go through importUpdateRow ---------------------- */
   const lastUpdate = () => JSON.stringify(server.calls.updates[server.calls.updates.length - 1]);
+  const openFold = async (title) => press(block(title) && block(title).querySelector('.upload-fold'), title);
+  const heading = () => (document.querySelector('.sort-page h2') || {}).textContent;
+  const undoBtn = () => [...document.querySelectorAll('.sort-foot button')].find((b) => b.textContent.trim() === 'Undo');
+
+  /* ---- 7. the rail: every category, and what is in each --------------- */
+  const count = (key, tone) => { const el = stop(key).querySelector('.sort-count.' + tone); return el && el.getAttribute('aria-label'); };
+  check('it opens on the first category with something in it', heading() === 'Groceries' && stop(11).getAttribute('aria-current') === 'true', heading());
+  check('every category of the month is on the rail, used or not', [11, 12, 13].every((id) => stop(id)));
+  check('and one the month has no line for, when something is going in it', !!stop(14));
+  check('the rail counts what is in a category and what to check', count(11, 'is-sure') === '1 going in' && count(11, 'is-maybe') === '1 to check', stop(11).innerHTML);
+  check('with no square for a count of nothing', count(12, 'is-sure') === '1 going in' && !count(12, 'is-maybe') && count(13, 'is-maybe') === '1 to check', stop(12).innerHTML);
+  check('and says when this import takes it over plan', /Over/.test(stop(11).textContent) && /Over/.test(stop(12).textContent) && !/Over/.test(stop(13).textContent), stop(13).textContent);
+  check('Everything else says how many are still to place', /5 to place/.test(stop('rest').textContent), stop('rest').textContent);
+
+  /* ---- 8. a category's page ------------------------------------------- */
+  check('it lists what is in the category, ticked', idsIn('In this category') === '1' && tickOf(1).checked, idsIn('In this category'));
+  await openFold('In this category');
+  check('its heading folds it away, and keeps the count', idsIn('In this category') === '' && /In this category 1/.test(block('In this category').textContent) && idsIn('Any of these?') !== '', block('In this category').textContent);
+  await openFold('In this category');
+  check('and brings it back', idsIn('In this category') === '1');
+  check('then what is probably its', idsIn('Probably Groceries too') === '8' && !tickOf(8).checked, idsIn('Probably Groceries too'));
+  check('then the rest of what is waiting, money in left out', idsIn('Any of these?').split(',').sort().join() === '11,14,4', idsIn('Any of these?'));
+  check('a row shows its date, account, name and amount', ['3 Oct', 'Main', 'Tesco', '−£42.10'].every((t) => rowEl(1).textContent.includes(t)), rowEl(1).textContent);
+  check('a possible duplicate says what is already there', /You already have £12.34 on 4 Oct, Sainsburys big shop/.test(rowEl(8).textContent), rowEl(8).textContent);
+  check('one that is probably another category says which', /Probably Fuel/.test(rowEl(4).textContent), rowEl(4).textContent);
+  const figure = () => document.querySelector('.sort-figure');
+  check('the plan shows what the month will have spent', figure().textContent === '£322.10 of £300.00' && figure().classList.contains('is-over'), figure().textContent);
+
   let reads = server.calls.reviews;
-  const nameField = rowEl(1).querySelector('input[aria-label="Name for Tesco"]');
-  await setValue(nameField, 'Tesco Extra');
-  nameField.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
-  await settle();
-  check('renaming a row sends its name', lastUpdate() === '[1,{"name":"Tesco Extra"}]', lastUpdate());
-  check('and the review is read again', server.calls.reviews > reads, server.calls.reviews + ' vs ' + reads);
-  check('the row shows the new name', !!rowEl(1).querySelector('input[aria-label="Name for Tesco Extra"]'), rowEl(1).outerHTML.slice(0, 200));
+  await press(tickOf(14), 'the tick on Mystery');
+  check('ticking puts it in the category', lastUpdate() === '[14,{"categoryId":11,"included":true}]', lastUpdate());
+  check('and the review is read again', server.calls.reviews > reads);
+  await press(undoBtn(), 'Undo');
+  check('Undo writes back what was there', lastUpdate() === '[14,{"categoryId":null,"included":null}]', lastUpdate());
+  // The fake keeps a row's effective tick when told "the default".
+  server.rows = server.rows.map((r) => (r.id === 14 ? row(14, 2, { name: 'Mystery', maybeTransfer: true, transferOptions: [16, 8], categoryId: null, amountCents: 700, labels: [L.uncat] }) : r));
 
-  // A note sits on a line under the row, opened from the row's actions.
-  const noteField = (name) => document.querySelector('input[aria-label="Note on ' + name + '"]');
-  check('a row has no note line until asked', !noteField('Tesco Extra'));
-  await press(byLabel('Add a note to Tesco Extra'), 'Note on Tesco Extra');
-  check('Note opens a field under the row', !!noteField('Tesco Extra'));
-  await setValue(noteField('Tesco Extra'), 'Weekly shop, for both');
-  noteField('Tesco Extra').dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
-  await settle();
-  check('writing a note sends it', lastUpdate() === '[1,{"note":"Weekly shop, for both"}]', lastUpdate());
-  check('and a written note stays on show', noteField('Tesco Extra') && noteField('Tesco Extra').value === 'Weekly shop, for both');
-  await openTransfers();
-  check('a transfer takes no note', byLabel('Add a note to To savings') && byLabel('Add a note to To savings').disabled);
-  check('nor does a row that cannot be imported', byLabel('Add a note to Pending') && byLabel('Add a note to Pending').disabled);
+  await press(tickOf(1), 'the tick on Tesco');
+  check('unticking takes it out', lastUpdate() === '[1,{"included":false,"categoryId":null}]', lastUpdate());
+  check('it waits for another category, and is not offered back as probable', idsIn('Any of these?').split(',').includes('1') && idsIn('Probably Groceries too') === '8', idsIn('Any of these?'));
+  await goTo(12);
+  check('so another category can take it', heading() === 'Eating out' && idsIn('Any of these?').split(',').includes('1'), idsIn('Any of these?'));
+  await goTo(11);
+  await press(tickOf(1), 'the tick on Tesco again');
+  check('and it can go back', lastUpdate() === '[1,{"categoryId":11,"included":true}]' && idsIn('In this category') === '1', lastUpdate());
 
-  await setValue(rowEl(4).querySelector('select'), '11');
-  check('picking a category sends it', lastUpdate() === '[4,{"categoryId":11}]', lastUpdate());
-  check('the picker groups by group, this month first', (() => {
-    const groups = [...rowEl(4).querySelectorAll('optgroup')].map((g) => g.label);
-    return groups.join('|') === 'Food|Car|Other · not this month';
-  })(), [...rowEl(4).querySelectorAll('optgroup')].map((g) => g.label).join('|'));
+  await press(document.querySelector('[data-next]'), 'Next');
+  check('Next goes on to the next category with something in it', heading() === 'Eating out', heading());
+  check('and the last one is marked as looked at', !!stop(11).querySelector('svg'));
+  await goTo(14);
+  check('a category outside the plan says importing adds a line', /Not in this month's plan/.test(document.querySelector('.sort-page').textContent));
+  check('and offers nothing more to put in it', !block('Any of these?'));
 
-  await press(rowEl(4).querySelector('input[type="checkbox"]'), 'the tick on Shell');
-  check('ticking a row sends it', lastUpdate() === '[4,{"included":true}]', lastUpdate());
-  check('and the tick follows the server', rowEl(4).querySelector('input[type="checkbox"]').checked);
-
-  // Every row ends in two buttons: the note, and a menu of its other options.
+  /* ---- 9. name, note, and a row's other options ----------------------- */
+  await goTo(11);
   const menuBtn = (id) => rowEl(id) && rowEl(id).querySelector('button[data-row-menu]');
   const openMenu = () => document.querySelector('.upload-row-menu');
-  const optionsOf = async (id) => {
+  const option = async (id, key) => {
     await press(menuBtn(id), 'the menu on row ' + id);
-    const open = document.querySelectorAll('.upload-row-menu');
-    check('one menu open, for row ' + id, open.length === 1 && menuBtn(id).getAttribute('aria-expanded') === 'true', String(open.length));
-    return openMenu();
+    await press(openMenu() && openMenu().querySelector('[data-option="' + key + '"]'), key + ' on row ' + id);
   };
-  const pickOption = async (id, attr, name) => { const m = await optionsOf(id); await press(m && m.querySelector('button[' + attr + ']'), name); };
-  const hasOption = async (id, attr) => {
-    const m = await optionsOf(id);
-    const there = !!(m && m.querySelector('button[' + attr + ']'));
-    if (m) m.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  const type = async (field, value) => {
+    await setValue(field, value);
+    field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     await settle();
-    return there;
   };
-  check('every row ends in a note and a menu', [...document.querySelectorAll('.upload-row')].every((r) => {
-    const b = [...r.querySelectorAll('.upload-actions > button')];
-    return b.length === 2 && /^Add a note to /.test(b[0].getAttribute('aria-label')) && b[1].hasAttribute('data-row-menu');
-  }), [...document.querySelectorAll('.upload-row .upload-actions')].map((a) => a.children.length).join());
-  check('no option sits on the row itself', !document.querySelector('.upload-row button[data-transfer], .upload-row button[data-refund-of], .upload-row button[data-same]'));
-  let menu = await optionsOf(1);
-  check('the menu opens above the sheet, named for its row', menu && menu.getAttribute('aria-label') === 'Options for Tesco Extra' && menuBtn(1).getAttribute('aria-expanded') === 'true');
-  check('it has Transfer, off for spending', menu && menu.querySelector('button[data-transfer]') && menu.querySelector('button[data-transfer]').getAttribute('aria-pressed') === 'false');
-  menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await option(1, 'rename');
+  await type(byLabel('Name for Tesco'), 'Tesco Extra');
+  check('Rename sends the name', lastUpdate() === '[1,{"name":"Tesco Extra"}]' && rowEl(1).textContent.includes('Tesco Extra'), lastUpdate());
+  await press(byLabel('Add a note to Tesco Extra'), 'the note on Tesco Extra');
+  await type(byLabel('Note on Tesco Extra'), 'Weekly shop');
+  check('a note is sent, and stays on show', lastUpdate() === '[1,{"note":"Weekly shop"}]' && !!byLabel('Note on Tesco Extra'), lastUpdate());
+  await press(menuBtn(1), 'the menu on Tesco Extra');
+  openMenu().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   await settle();
-  check('Escape closes the menu, not the sheet', !openMenu() && !!rowEl(1));
-  await pickOption(1, 'data-transfer', 'Transfer on Tesco Extra');
-  check('marking a transfer sends the kind', lastUpdate() === '[1,{"kind":"transfer"}]', lastUpdate());
-  check('and the menu closes', !openMenu());
-  check('the row leaves its account for the Transfers section', !section(1).contains(rowEl(1)) && transfersFold() && transfersFold().textContent.trim() === '4 transfers', transfersFold() && transfersFold().textContent);
-  await openTransfers();
-  check('under its account there', transfersGroup(1) && transfersGroup(1).contains(rowEl(1)), transfers() && transfers().textContent);
-  menu = await optionsOf(1);
-  check('the menu shows it on', menu && menu.querySelector('button[data-transfer]').getAttribute('aria-pressed') === 'true');
-  await press(menu && menu.querySelector('button[data-transfer]'), 'Transfer on Tesco Extra again');
-  check('and back to spending', lastUpdate() === '[1,{"kind":"spend"}]', lastUpdate());
-  check('which puts it back in its account section', section(1).contains(rowEl(1)) && !transfers().contains(rowEl(1)) && transfersFold().textContent.trim() === '3 transfers', transfersFold().textContent);
+  check('Escape closes the menu, not the sheet', !openMenu() && !!rowEl(1) && closed === 0);
+  await option(1, 'transfer');
+  check('Transfer takes it out of the category', lastUpdate() === '[1,{"kind":"transfer"}]' && !rowEl(1), lastUpdate());
+  await press(undoBtn(), 'Undo the transfer');
+  server.rows = server.rows.map((r) => (r.id === 1 ? row(1, 1, { name: 'Tesco', spentOn: '2026-10-03', amountCents: 4210, included: true }) : r));
+  await option(4, 'learn');
+  check('Leave out, but remember sends the category unticked', lastUpdate() === '[4,{"included":false,"categoryId":11}]', lastUpdate());
 
-  // Ticking a transfer imports it as a spend, unless transfers are locked.
-  const tickOf = (id) => rowEl(id) && rowEl(id).querySelector('input[type="checkbox"]');
-  const lockBtn = () => document.querySelector('button[data-lock-transfers]');
-  check('a transfer starts unticked, and can be ticked', tickOf(12) && !tickOf(12).checked && !tickOf(12).disabled);
-  await press(tickOf(12), 'the tick on To savings');
-  check('ticking a transfer makes it a spend, ticked', lastUpdate() === '[12,{"kind":"spend","included":true}]', lastUpdate());
-  check('and back among its account rows', section(2).contains(rowEl(12)) && !transfers().contains(rowEl(12)));
-  await pickOption(12, 'data-transfer', 'Transfer on To savings, again');
-  check('the Transfers section stays open as rows come and go', transfersFold().getAttribute('aria-expanded') === 'true' && transfers().contains(rowEl(12)));
-  check('a switch on the review locks transfers, off at first', lockBtn() && lockBtn().getAttribute('aria-pressed') === 'false', lockBtn() && lockBtn().outerHTML);
-  await press(lockBtn(), 'Lock transfers');
-  check('turning it on is saved as a setting', JSON.stringify((server.calls.settings || []).at(-1)) === '{"lockTransfers":true}', JSON.stringify(server.calls.settings));
-  check('and shows it on', lockBtn().getAttribute('aria-pressed') === 'true');
-  check('a locked transfer cannot be ticked', tickOf(12).disabled && !tickOf(12).checked);
-  check('a spend still can', !tickOf(1).disabled);
-  await press(lockBtn(), 'Lock transfers off');
-  check('and off again', JSON.stringify(server.calls.settings.at(-1)) === '{"lockTransfers":false}' && !tickOf(12).disabled, JSON.stringify(server.calls.settings));
+  /* ---- 10. the same as an entry already there -------------------------- */
+  await press(answer(8, 'same'), 'Same one on Sainsburys');
+  check('Same one matches it to that entry', lastUpdate() === '[8,{"linkedEntryId":900}]' && !rowEl(8), lastUpdate());
 
-  /* ---- 10. "Same as existing entry" ---------------------------------- */
-  check('only a row with candidates offers Same as existing', await hasOption(8, 'data-same') && !(await hasOption(1, 'data-same')) && !(await hasOption(3, 'data-same')));
-  await pickOption(8, 'data-same', 'Same as existing on Sainsburys');
-  const cands = document.querySelector('[data-candidates-for="8"]');
-  check('it lists the candidate entries with date, amount, name and category', cands && ['4 Oct', '−£12.34', 'Sainsburys big shop', 'Groceries'].every((t) => cands.textContent.includes(t)), cands && cands.textContent);
-  await press(byLabel('Match to Sainsburys big shop'), 'Match to Sainsburys big shop');
-  check('choosing one links the row to that entry', lastUpdate() === '[8,{"linkedEntryId":900}]', lastUpdate());
-  check('the row shows as matched', rowEl(8).classList.contains('is-linked') && /Same as Sainsburys big shop/.test(rowEl(8).textContent), rowEl(8).textContent);
-  check('the candidate list closes', !document.querySelector('[data-candidates-for="8"]'));
-  check('a matched row cannot also be ticked', rowEl(8).querySelector('input[type="checkbox"]').disabled);
-  check('nor take a note: its entry keeps its own', byLabel('Add a note to Sainsburys').disabled);
-  check('its menu has only Unlink', await (async () => { const m = await optionsOf(8); const ok = m && [...m.querySelectorAll('button')].map((x) => x.getAttribute('aria-label') || x.textContent).join() === 'Unlink Sainsburys'; return ok; })());
-  await press(byLabel('Unlink Sainsburys'), 'Unlink Sainsburys');
-  check('unlinking clears the match', lastUpdate() === '[8,{"linkedEntryId":null}]', lastUpdate());
-  check('and the row is unmatched again', !rowEl(8).classList.contains('is-linked'), rowEl(8).className);
+  /* ---- 11. everything else --------------------------------------------- */
+  await goTo('rest');
+  check('a matched row says what it is', idsIn('Already in your budget') === '8' && /Same as Sainsburys big shop, 4 Oct/.test(rowEl(8).textContent), idsIn('Already in your budget'));
+  await press(answer(8, 'unlink'), 'Unlink on Sainsburys');
+  check('Unlink clears the match', lastUpdate() === '[8,{"linkedEntryId":null}]' && idsIn('Still to place').split(',').includes('8'), lastUpdate());
+  check('what is left to place is here, money in too', idsIn('Still to place').split(',').sort().join() === '11,14,16,8', idsIn('Still to place'));
+  check('rows left out, outside the month and refused are folded', ['Left out', 'Outside this month', "Can't be imported"].every((t) => block(t) && block(t).querySelector('.upload-fold').getAttribute('aria-expanded') === 'false'), document.querySelector('.sort-page').textContent);
+  await openFold('Outside this month');
+  check('rows outside the month', idsIn('Outside this month').split(',').sort().join() === '5,6,7', idsIn('Outside this month'));
+  await openFold('Left out');
+  check('the row left out is there, with what it will teach', idsIn('Left out') === '4', idsIn('Left out'));
+  await openFold("Can't be imported");
+  check('a refused row says why, and has nothing to press', chips(2)[0] && chips(2)[0].classList.contains('is-block') && !rowEl(2).querySelector('button, select, input') && rowEl(10).textContent.includes('The amount "x" is not a number.'), rowEl(2) && rowEl(2).innerHTML);
+  check('transfers are not among them', !rowEl(12) && !/Transfers/.test(document.querySelector('.sort-page').textContent), document.querySelector('.sort-page').textContent);
+  check('the rail counts them on their own page', stop('transfers').textContent === 'Transfers2', stop('transfers').textContent);
+  await goTo('transfers');
+  check('Next goes from Transfers to Everything else', document.querySelector('[data-next]').textContent.includes('Everything else'), document.querySelector('[data-next]').textContent);
+  const move = (id) => document.querySelector('[data-transfer="' + id + '"]');
+  check('both halves are one line, from one account to the other', document.querySelectorAll('[data-transfer]').length === 1 && /Main → Travel/.test(move(17).textContent) && /Left 5 Oct, arrived 6 Oct/.test(move(17).textContent) && move(17).textContent.includes('£200.00') && !rowEl(17) && !rowEl(18), move(17) && move(17).textContent);
+  await press(move(17).querySelector('.transfer-line'), 'the transfer');
+  check('its halves ask for no category, and leave Not a transfer to the line', !document.querySelector('.transfer-halves .sort-picker, .transfer-halves [data-answer]'));
+  check('which opens onto the two rows', !!rowEl(17) && !!rowEl(18) && !tickOf(17) && /To Travel, arrived 6 Oct/.test(rowEl(17).textContent) && /From Main, left 5 Oct/.test(rowEl(18).textContent), move(17).textContent);
+  await press(move(17).querySelector('[data-answer="split"]'), 'Not a transfer');
+  check('Not a transfer frees both', JSON.stringify(server.calls.updates.slice(-2)) === '[[17,{"kind":"spend"}],[18,{"kind":"spend"}]]' && !move(17), JSON.stringify(server.calls.updates.slice(-2)));
+  await press(undoBtn(), 'Undo Not a transfer');
+  check('and one Undo takes back both', JSON.stringify(server.calls.updates.slice(-2).map((u) => u[0]).sort()) === '[17,18]' && server.calls.updates.slice(-2).every((u) => u[1].kind === null), JSON.stringify(server.calls.updates.slice(-2)));
+  check('one with no other half is on its own', idsIn('Other half not found') === '12' && /Marked by you/.test(rowEl(12).textContent), idsIn('Other half not found'));
+  check('a transfer asks for no category', !document.querySelector('.sort-page .sort-picker'));
+  await press(answer(12, 'split'), 'Not a transfer');
+  check('and one with no other half can be freed too', lastUpdate() === '[12,{"kind":"spend"}]' && !rowEl(12), lastUpdate());
+  await press(undoBtn(), 'Undo Not a transfer on it');
+  await press(answer(12, 'half'), 'Find other half');
+  const halves = (id) => document.querySelector('[data-halves-for="' + id + '"]');
+  check('Find other half offers what fits', halves(12) && /Cashback/.test(halves(12).textContent) && !/None of these/.test(halves(12).textContent), halves(12) && halves(12).textContent);
+  await press(halves(12).querySelector('button'), 'Use Cashback');
+  check('and settles both', JSON.stringify(server.calls.updates.slice(-2)) === '[[12,{"kind":"transfer"}],[16,{"kind":"transfer"}]]', JSON.stringify(server.calls.updates.slice(-2)));
+  await press(undoBtn(), 'Undo the other half');
+  await press(answer(12, 'split'), 'Not a transfer');
+  await goTo('rest');
+  check('the picker offers only what is in the plan, by group', [...rowEl(12).querySelectorAll('optgroup')].map((g) => g.label).join('|') === 'Food|Car');
+  await setValue(rowEl(12).querySelector('select'), '12');
+  check('a freed transfer can be given a category', lastUpdate() === '[12,{"categoryId":12,"included":true}]' && !rowEl(12), lastUpdate());
+  check('only a guess at a transfer is asked about', answer(14, 'transfer') && answer(14, 'transfer').textContent === 'Transfer?' && /Looks like a transfer/.test(rowEl(14).textContent) && !answer(11, 'transfer'), rowEl(14).textContent);
+  await press(answer(14, 'transfer'), 'Transfer? on Mystery');
+  check('with two possible other halves it asks which', halves(14) && /Cashback/.test(halves(14).textContent) && /Sainsburys/.test(halves(14).textContent), halves(14) && halves(14).textContent);
+  await press([...halves(14).querySelectorAll('button')].pop(), 'None of these');
+  check('and one press makes it one', lastUpdate() === '[14,{"kind":"transfer"}]' && !rowEl(14), lastUpdate());
+  await press(undoBtn(), 'Undo Transfer?');
+  check('the likely category is one press', answer(11, 'guess') && answer(11, 'guess').textContent === 'Gifts?', rowEl(11).textContent);
 
-  /* ---- 10b. money in: refunds and money back ------------------------- */
-  check('money in shows its amount with a plus', rowEl(15).textContent.includes('+£10.00') && rowEl(16).textContent.includes('+£3.00'), rowEl(15).textContent);
-  check("a refund has no category picker, but names its purchase's line", !rowEl(15).querySelector('select') && rowEl(15).querySelector('.upload-destination').textContent === 'Fuel', rowEl(15).innerHTML.slice(0, 300));
-  check('a refund says what it is a refund of, with no button or Refund chip', rowEl(15).querySelector('[data-refund-for]') && rowEl(15).querySelector('[data-refund-for]').textContent === 'Refund of Shell, 5 Oct' && !rowEl(15).querySelector('[data-refund-for] button') && !chips(15).some((c) => c.textContent === 'Refund'), rowEl(15).textContent);
-  check("the purchase shares the row's tail with the actions, so it can run up to them", (() => { const t = rowEl(15) && rowEl(15).querySelector('.upload-tail'); return t && t.querySelector('[data-refund-for]') && t.querySelector('.upload-actions'); })());
-  check('a row without a refund keeps its own actions cell', !rowEl(16).querySelector('.upload-tail') && rowEl(16).querySelector(':scope > .upload-actions'));
-  const amountOf = (id) => rowEl(id) && rowEl(id).querySelector('.upload-amount');
-  check('money in is green, money out is not', amountOf(15) && amountOf(15).classList.contains('is-in') && amountOf(16).classList.contains('is-in') && !amountOf(1).classList.contains('is-in'), [1, 15, 16].map((id) => amountOf(id) && amountOf(id).className).join());
-  check('money-in chips are green, whatever their severity', chips(16)[0] && chips(16)[0].classList.contains('is-in'), chips(15).concat(chips(16)).map((c) => c.className + ':' + c.textContent).join());
-  check('money in with no purchase shows nothing where the category goes, flagged Money in', rowEl(16).querySelector('.upload-destination').textContent === '' && chips(16).map((c) => c.textContent).join() === 'Money in', rowEl(16).textContent);
-  check('all money in has Refund of…, and no Same as existing', await hasOption(15, 'data-refund-of') && await hasOption(16, 'data-refund-of') && !(await hasOption(1, 'data-refund-of')) && !(await hasOption(15, 'data-same')));
-  check('a refund takes a note (it is an entry); money back does not', !byLabel('Add a note to Shell refund').disabled && byLabel('Add a note to Cashback').disabled);
-  await pickOption(15, 'data-refund-of', 'Refund of… on Shell refund');
-  const refundCands = () => document.querySelector('[data-refund-candidates-for="15"]');
-  check('it lists the purchases it could be', refundCands() && ['Shell', 'Jacket', 'Fuel', 'Gifts'].every((t) => refundCands().textContent.includes(t)), refundCands() && refundCands().textContent);
-  check('the one in use is marked, not offered', refundCands() && /In use/.test(refundCands().textContent) && !byLabel('A refund of Shell, 5 Oct'));
-  check("an earlier month's purchase says its refund is money back", refundCands() && refundCands().textContent.includes('Sep · money back'), refundCands() && refundCands().textContent);
-  await press(byLabel('A refund of Jacket, 20 Sep'), 'A refund of Jacket');
-  check('choosing a purchase sends it', lastUpdate() === '[15,{"refundOf":{"entryId":950}}]', lastUpdate());
-  check('and the list closes', !refundCands());
-  await pickOption(15, 'data-refund-of', 'Refund of… again');
-  await press(buttonNamed('No purchase'), 'No purchase');
-  check('No purchase sends none', lastUpdate() === '[15,{"refundOf":"none"}]', lastUpdate());
-
-  // Any purchase can be chosen, found by searching.
+  /* ---- 11b. money in: refunds and money back --------------------------- */
+  check('money in is green, with a plus, and has no category picker', rowEl(16).querySelector('.upload-amount').classList.contains('is-in') && rowEl(16).textContent.includes('+£3.00') && !rowEl(16).querySelector('select'), rowEl(16).textContent);
   const waitSearch = async () => { await new Promise((r) => setTimeout(r, 300)); await settle(); };
-  await pickOption(16, 'data-refund-of', 'Refund of… on Cashback, which matched no shop');
+  await press(answer(16, 'refund'), 'Refund of… on Cashback');
   await waitSearch();
-  const cashCands = () => document.querySelector('[data-refund-candidates-for="16"]');
-  const search = () => cashCands() && cashCands().querySelector('input[aria-label="Find a purchase"]');
-  check('it opens with a search for any purchase', !!search(), cashCands() && cashCands().innerHTML.slice(0, 300));
-  check('listing recent purchases from any shop', cashCands() && ['Rent share', 'Shell', 'Jacket'].every((t) => cashCands().textContent.includes(t)), cashCands() && cashCands().textContent);
-  await setValue(search(), 'rent');
+  const cands = (id) => document.querySelector('[data-refund-candidates-for="' + id + '"]');
+  check('Refund of… lists recent purchases from any shop', cands(16) && ['Rent share', 'Shell', 'Jacket'].every((t) => cands(16).textContent.includes(t)), cands(16) && cands(16).textContent);
+  await setValue(cands(16).querySelector('input[aria-label="Find a purchase"]'), 'rent');
   await waitSearch();
-  check('typing searches', JSON.stringify((server.calls.refundQueries || []).at(-1)) === '[16,"rent"]', JSON.stringify(server.calls.refundQueries));
-  check('and lists what matches', cashCands() && cashCands().textContent.includes('Rent share') && !cashCands().textContent.includes('Jacket'), cashCands() ? cashCands().textContent : 'no tray; open menu: ' + !!openMenu() + '; row: ' + (rowEl(16) && rowEl(16).outerHTML.slice(0, 200)));
+  check('and searches them', cands(16).textContent.includes('Rent share') && !cands(16).textContent.includes('Jacket'), cands(16).textContent);
   await press(byLabel('A refund of Rent share, 1 Oct'), 'A refund of Rent share');
-  check('choosing one sends it', lastUpdate() === '[16,{"refundOf":{"entryId":960}}]', lastUpdate());
-  check('and the list closes', !cashCands());
-  await pickOption(15, 'data-refund-of', 'Refund of… on Shell refund');
+  check('choosing one sends it', lastUpdate() === '[16,{"refundOf":{"entryId":960},"included":null}]' && !cands(16), lastUpdate());
+  await press(answer(16, 'take'), 'Money back on Cashback');
+  check('Money back ticks it', lastUpdate() === '[16,{"included":true}]' && idsIn('Money back') === '16', lastUpdate());
+  await press(answer(16, 'back'), 'Take out');
+  check('and Take out puts it back to be placed', lastUpdate() === '[16,{"included":false}]' && idsIn('Still to place').split(',').includes('16'), lastUpdate());
+  await goTo(13);
+  check("a refund sits in its purchase's category", idsIn('In this category') === '15' && /Refund of Shell, 5 Oct/.test(rowEl(15).textContent), idsIn('In this category'));
+  await press(menuBtn(15), 'the menu on Shell refund');
+  await press(openMenu().querySelector('[data-option="refund"]'), 'Refund of… on Shell refund');
   await waitSearch();
-  const shellCands = document.querySelector('[data-refund-candidates-for="15"]');
-  check('a purchase already suggested is not listed twice', shellCands && (shellCands.textContent.match(/Jacket/g) || []).length === 1, shellCands && shellCands.textContent);
-  await press(menuBtn(15), 'the menu button, closing the open tray');
-  check('the menu button closes an open tray', !document.querySelector('[data-refund-candidates-for="15"]') && !openMenu());
+  check('the purchase in use is marked, not offered', /In use/.test(cands(15).textContent) && !byLabel('A refund of Shell, 5 Oct') && cands(15).textContent.includes('Sep · money back'), cands(15).textContent);
+  check('a purchase already suggested is not listed twice', (cands(15).textContent.match(/Jacket/g) || []).length === 1);
+  await press(buttonNamed('No purchase'), 'No purchase');
+  check('No purchase sends none', lastUpdate() === '[15,{"refundOf":"none","included":null}]', lastUpdate());
 
-  /* ---- 11. the footer: summary and the over-plan line ---------------- */
+  /* ---- 12. the footer --------------------------------------------------- */
+  server.rows = reviewRows();
+  await mount();
   const confirmBtn = () => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Confirm');
-  const summary = () => document.querySelector('[data-confirm-summary]');
-  const overLine = () => document.querySelector('[data-over-plan]');
-  check('a button labelled exactly Confirm', !!confirmBtn());
-  check('with a quiet summary of what it will do', summary() && summary().textContent.includes('4 entries · £105.10'), summary() && summary().textContent);
-  check('counting the unticked rows that will teach the classifier', summary() && summary().textContent.endsWith('· 1 to learn from'), summary() && summary().textContent);
-  check('and the refunds it will write', summary() && summary().textContent.includes('· 1 refund · £10.00'), summary() && summary().textContent);
-  check('the over-plan line lists what goes over, worst first', overLine() && overLine().textContent === 'Over plan after import: Groceries +£52.10, Gifts +£25.00, Eating out +£8.00', overLine() && overLine().textContent);
-  await press(rowEl(4).querySelector('input[type="checkbox"]'), 'the tick on Shell (off)');
-  check('it follows a tick', overLine() && overLine().textContent === 'Over plan after import: Gifts +£25.00, Groceries +£22.10, Eating out +£8.00', overLine() && overLine().textContent);
-  check('and so does the summary', summary() && summary().textContent.includes('3 entries · £75.10'), summary() && summary().textContent);
+  check('Confirm is ready', confirmBtn() && !confirmBtn().disabled);
+  check('nothing can be undone yet', undoBtn().disabled);
+  check('the footer stays on screen, the lists scroll', document.querySelector('.sort-foot').getBoundingClientRect().bottom <= innerHeight + 1 && document.querySelector('.sheet-body').scrollHeight <= document.querySelector('.sheet-body').clientHeight + 1);
+
+  const resting = [...document.querySelectorAll('.sort-row .upload-actions > button:not(:disabled)')].filter((b) => !b.closest('.sort-row').matches(':hover, :focus-within'));
+  check('the note and menu buttons show on a row without hovering it', resting.length > 1 && resting.every((b) => getComputedStyle(b).opacity === '1' && getComputedStyle(b).pointerEvents !== 'none'), resting.length + '');
+
+  /* ---- 12a. searching a long list ---------------------------------------- */
+  server.rows = [...reviewRows(), ...Array.from({ length: 12 }, (_, i) => row(100 + i, 1, { name: 'Shop ' + i, categoryId: null, amountCents: 5000 + i * 100, labels: [L.uncat] }))];
+  await mount();
+  await setValue(byLabel('Find a transaction by name or amount'), '53');
+  check('a long list is searched by amount', idsIn('Any of these?') === '103', idsIn('Any of these?'));
+  check('and says how many of it are left', /1 of 15/.test(block('Any of these?').textContent), block('Any of these?').textContent.slice(0, 60));
+
+  /* ---- 12a2. filtering it ------------------------------------------------ */
+  server.rows = [...reviewRows(), ...Array.from({ length: 12 }, (_, i) => row(100 + i, i < 6 ? 1 : 2, { name: 'Shop ' + i, categoryId: null, spentOn: '2026-10-' + (10 + i), amountCents: 5000 + i * 100, labels: [L.uncat] }))];
+  await mount();
+  const narrowed = () => idsIn('Any of these?').split(',').filter((id) => id >= 100).sort().join();
+  const filterBtn = () => [...block('Any of these?').querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('Filter'));
+  const slide = async (name, i) => setValue(byLabel(name), String(i));
+  check('the filters are closed until asked for', filterBtn() && !byLabel('Filters'));
+  await press(filterBtn(), 'Filter');
+  check('date and amount each have two handles', ['From date', 'To date', 'Smallest amount', 'Largest amount'].every((n) => byLabel(n) && byLabel(n).type === 'range'));
+  const lastDay = Number(byLabel('To date').max);
+  await slide('From date', lastDay - 3);
+  check('a handle narrows by date', narrowed() === '108,109,110,111', narrowed());
+  check('the slider says the range', /18 Oct – 21 Oct/.test(byLabel('Date').textContent) && byLabel('From date').getAttribute('aria-valuetext') === '18 Oct', byLabel('Date').textContent);
+  await slide('To date', 0);
+  check('a handle stops at the other one', narrowed() === '108' && byLabel('To date').value === byLabel('From date').value, narrowed());
+  await slide('To date', lastDay);
+  await slide('Largest amount', Number(byLabel('Largest amount').max) - 1);
+  check('and by amount too', narrowed() === '108,109,110' && /Filter2/.test(filterBtn().textContent), narrowed());
+  await press(buttonNamed('Clear filters'), 'Clear filters');
+  check('Clear filters brings them all back', narrowed().split(',').length === 12 && !buttonNamed('Clear filters'), narrowed());
+  const acct = () => [...byLabel('Bank account').querySelectorAll('button')];
+  const inFirst = rowEl(100).textContent.includes(acct()[0].textContent) ? 0 : 1;
+  await press(acct()[inFirst], 'an account');
+  check('an account narrows it', narrowed() === '100,101,102,103,104,105' && acct()[inFirst].getAttribute('aria-pressed') === 'true', narrowed());
+  await press(acct()[1 - inFirst], 'the other account');
+  check('several can be on', narrowed().split(',').length === 12, narrowed());
+  await goTo('rest');
+  await press([...block('Still to place').querySelectorAll('button')].find((b) => b.textContent.trim() === 'Filter'), 'Filter on Still to place');
+  await slide('From date', Number(byLabel('To date').max) - 1);
+  check('Still to place has the same filters', idsIn('Still to place').split(',').sort().join() === '110,111', idsIn('Still to place'));
+  server.rows = reviewRows();
+  await mount();
+
+  /* ---- 12b. the panel's width ------------------------------------------- */
+  const edge = () => document.querySelector('.sheet-edge');
+  const wide = () => document.querySelector('.sheet').offsetWidth;
+  const drag = async (from, to) => {
+    const at = (type, x) => edge().dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, button: 0, clientX: x, clientY: 300 }));
+    edge().setPointerCapture = () => {};
+    at('pointerdown', from); at('pointermove', to); await settle(); at('pointerup', to); await settle();
+  };
+  check('it opens at its own width', wide() === 940, wide() + '');
+  await drag(400, 500);
+  check('dragging the left edge in narrows it', wide() === 840, wide() + '');
+  await mount();
+  check('and it opens at that width next time', wide() === 840, wide() + '');
+  await drag(500, 1200);
+  check('it stops at a width the review still fits', wide() === 720, wide() + '');
+  await goTo('rest');
+  check('there, a name keeps its room and the answers go under it', (() => {
+    const n = rowEl(16).querySelector('.sort-name').getBoundingClientRect(), a = rowEl(16).querySelector('.sort-answers').getBoundingClientRect();
+    return n.width > 150 && a.top >= n.bottom - 1;
+  })(), rowEl(16).querySelector('.sort-name').offsetWidth + '');
+  await drag(600, -2000);
+  check('and short of covering the month', wide() === innerWidth - 56, wide() + ' of ' + innerWidth);
+  edge().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+  await settle();
+  check('the arrow keys resize it too', wide() === innerWidth - 80, wide() + '');
+  edge().dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  await settle();
+  check('a double-click goes back to the first width', wide() === 940, wide() + '');
+  await mount();
+  check('which is then the one it opens at', wide() === 940 && !document.activeElement.classList.contains('sheet-edge'), wide() + '');
 
   /* ---- discarding the upload, with a confirmation -------------------- */
   await press(buttonNamed('Discard'), 'Discard');
@@ -887,15 +892,30 @@ async function runSuite() {
   check('the upload is back in progress, on Review', !!document.querySelector('[data-review]') && !!document.querySelector('[data-row-id="1"]'), text().slice(0, 300));
   check('and it leaves the list of previous imports', !prev() || !prev().textContent.includes('main-oct.csv'), prev() && prev().textContent);
 
+  /* ---- 13b. everything placed ------------------------------------------ */
+  server.rows = [row(1, 1), row(2, 1, { name: 'Last one', categoryId: null })];
+  await mount();
+  await press(tickOf(1), 'the first one');
+  check('nothing is said while one is waiting', /1 to place/.test(stop('rest').textContent) && !document.querySelector('.sort-done'), stop('rest').textContent);
+  await press(tickOf(2), 'the last one');
+  check('the last tick says so on the page', /Every transaction has a place/.test((document.querySelector('.sort-done') || {}).textContent) && /Press Confirm/.test(document.querySelector('.sort-done').textContent), document.querySelector('.sort-page').textContent);
+  check('and on the rail', stop('rest').textContent === 'Everything elseAll placed' && stop('rest').classList.contains('is-done'), stop('rest').textContent);
+  await goTo('rest');
+  check('and on Everything else', !!document.querySelector('.sort-done'));
+  await goTo(11);
+  await press(tickOf(2), 'the last one again');
+  check('taking one out takes it back', !document.querySelector('.sort-done') && /1 to place/.test(stop('rest').textContent), stop('rest').textContent);
+
   /* ---- 14. the empty state is for an upload with nothing at all ------- */
   const empty = () => document.querySelector('[data-review] .empty');
   server.rows = reviewRows().filter((r) => r.kind === 'transfer');
   await mount();
-  check('an upload of only transfers shows them, not the empty state', !empty() && transfers() && !sections().length && transfersFold().textContent.trim() === '3 transfers', text().slice(0, 300));
+  await goTo('transfers');
+  check('an upload of only transfers shows them, not the empty state', !empty() && !!move(17) && !!rowEl(12), text().slice(0, 300));
   server.rows = [];
   await mount();
   await press(buttonNamed('Review'), 'Review, with no rows');
-  check('with nothing at all, the empty state', empty() && /None of these files had a transaction/.test(empty().textContent) && !transfers(), text().slice(0, 300));
+  check('with nothing at all, the empty state', empty() && /None of these files had a transaction/.test(empty().textContent) && !stop('transfers'), text().slice(0, 300));
 
   /* ---- 15. Fetch from bank: the start date and the accounts ---------- */
   server.batch = null; server.files = []; server.rows = [];

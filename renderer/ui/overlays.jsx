@@ -89,21 +89,79 @@ function ChoiceDialog({ title, children, primary, secondary, onClose, width = 46
    the close button is always the last thing in the head, named by
    `closeLabel`. The sheet sits inside the veil so the veil can centre it; the
    target check is what keeps a click that lands on the sheet itself from
-   reaching the veil's own handler and closing it. */
-function Sheet({ label, head, foot, closeLabel, onClose, className, children }) {
+   reaching the veil's own handler and closing it.
+
+   `resize` is for a drawer down the right edge: { key, width, min }. Its left
+   edge drags, and the width is remembered under `key`. */
+function Sheet({ label, head, foot, closeLabel, onClose, className, resize, children }) {
   const boxRef = useRef(null);
+  const [width, setWidth] = useState(() => savedWidth(resize));
   useFocusTrap(boxRef, onClose);
   return (
     <div className="sheet-veil" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <aside ref={boxRef} className={className ? `sheet ${className}` : "sheet"} role="dialog" aria-modal="true" aria-label={label}>
+      <aside ref={boxRef} className={className ? `sheet ${className}` : "sheet"} role="dialog" aria-modal="true" aria-label={label}
+        style={resize ? { "--sheet-w": `${width}px` } : undefined}>
         <div className="sheet-head">
           {head}
           <button className="icon-btn sheet-close" onClick={onClose} aria-label={closeLabel} title="Close"><Icons.x size={18} /></button>
         </div>
         <div className="sheet-body">{children}</div>
         {foot && <div className="sheet-foot">{foot}</div>}
+        {/* Last, so opening the sheet still puts focus on its first control. */}
+        {resize && <ResizeEdge resize={resize} width={width} onWidth={setWidth} />}
       </aside>
     </div>
+  );
+}
+
+/* ---- a drawer's width ----------------------------------------------------
+   Kept in localStorage: it suits this screen, not the budget, so it has no
+   place in the database or its backups. Whatever is stored, the drawer stays
+   between its own minimum and the window less a strip of the page behind. */
+const PAGE_STRIP = 56, KEY_STEP = 24;
+const widthKey = (key) => `hb.panel-width.${key}`;
+const maxWidth = (min) => Math.max(min, window.innerWidth - PAGE_STRIP);
+const clampWidth = (w, { min }) => Math.round(Math.max(min, Math.min(maxWidth(min), w)));
+function savedWidth(resize) {
+  if (!resize) return null;
+  let saved = NaN;
+  try { saved = parseInt(localStorage.getItem(widthKey(resize.key)), 10); } catch { /* the default will do */ }
+  return Number.isFinite(saved) ? clampWidth(saved, resize) : resize.width;
+}
+
+/* The drawer's left edge: drag it, or focus it and use the left and right
+   arrows. A double-click goes back to the width it came with. */
+function ResizeEdge({ resize, width, onWidth }) {
+  const from = useRef(null);
+  const save = (w) => {
+    try {
+      if (w == null) localStorage.removeItem(widthKey(resize.key));
+      else localStorage.setItem(widthKey(resize.key), String(w));
+    } catch { /* it still holds until the drawer closes */ }
+  };
+  const drop = () => { if (from.current) save(width); from.current = null; };
+  return (
+    <div className="sheet-edge" role="separator" tabIndex={0} aria-orientation="vertical" aria-label="Panel width"
+      aria-valuenow={width} aria-valuemin={resize.min} aria-valuemax={maxWidth(resize.min)}
+      title="Drag to resize, double-click to reset"
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        // The width on screen, which a window made smaller may have cut.
+        from.current = { x: e.clientX, width: e.currentTarget.parentElement.offsetWidth };
+      }}
+      onPointerMove={(e) => { if (from.current) onWidth(clampWidth(from.current.width + from.current.x - e.clientX, resize)); }}
+      onPointerUp={drop} onPointerCancel={drop}
+      onDoubleClick={() => { onWidth(resize.width); save(null); }}
+      onKeyDown={(e) => {
+        const step = e.key === "ArrowLeft" ? KEY_STEP : e.key === "ArrowRight" ? -KEY_STEP : 0;
+        if (!step) return;
+        e.preventDefault();
+        const next = clampWidth(width + step, resize);
+        onWidth(next);
+        save(next);
+      }} />
   );
 }
 

@@ -481,6 +481,70 @@ app.whenReady().then(async () => {
       db.close();
     }
 
+    /* ---- transfers between your own accounts ---- */
+    {
+      const { db, sep, joint } = setup();
+      const oct = months.insertMonth(db, '2026-10');
+      const bank = banks.createBank(db, { name: 'NatWest 2', preset: 'natwest' });
+      const spare = accounts.insertAccount(db, { name: 'Spare', kind: 'main', owner_member_id: null, sort_order: 2, color: null });
+      banks.setAccountBank(db, spare, bank, null);
+      const statement = (number, ...lines) => ['Date,Type,Description,Value,Balance,Account Name,Account Number',
+        ...lines.map(([date, type, text, value]) => `${date},${type},"${text}",${value},10.00,Example,600000-${number}`)].join('\n');
+      const read = (month) => Object.fromEntries(imports.getReview(db, month).accounts.flatMap((a) => a.rows).map((r) => [r.name, r]));
+      const says = (r) => [r.kind, r.included, r.transferMatch && { accountName: r.transferMatch.accountName, on: r.transferMatch.on }];
+      const spend = ['spend', false, null];
+
+      imports.addFile(db, { monthId: sep, accountId: joint, filename: 'joint.csv', text: statement('11112222',
+        ['20 Sep 2026', 'OTR', 'SAM EXAMPLE', '-50.00'], ['21 Sep 2026', 'POS', '4321 20SEP26 CD , DELI AB1 , SPRINGFIELD GB', '-30.00'], ['30 Sep 2026', 'OTR', 'LATE ONE', '-70.00']) });
+      eq(says(read(sep)['SAM EXAMPLE']), spend, 'with one statement, nothing shows it is a transfer');
+      imports.addFile(db, { monthId: sep, accountId: spare, filename: 'spare.csv', text: statement('33334444',
+        ['21 Sep 2026', 'OTR', 'ARRIVAL', '50.00'], ['21 Sep 2026', 'OTR', 'GIFT', '30.00'], ['22 Sep 2026', 'OTR', 'From A/C 11112222 , TOP UP', '15.00']) });
+      let r = read(sep);
+      eq(says(r['SAM EXAMPLE']), ['transfer', false, { accountName: 'Spare', on: '2026-09-21' }], 'the other statement shows it is');
+      eq(says(r.ARRIVAL), ['transfer', false, { accountName: 'Joint', on: '2026-09-20' }], 'on both sides');
+      eq([r['SAM EXAMPLE'].transferMatch.rowId, r.ARRIVAL.transferMatch.rowId], [r.ARRIVAL.id, r['SAM EXAMPLE'].id], 'each naming the other');
+      eq([says(r.GIFT), r['DELI AB1'].kind], [spend, 'spend'], 'a card payment never pairs');
+      eq(says(r['TOP UP']), ['transfer', false, { accountName: 'Joint', on: null }], "a row that gives your other account's number is a transfer too");
+
+      imports.updateRow(db, r['SAM EXAMPLE'].id, { kind: 'spend' });
+      r = read(sep);
+      eq([says(r['SAM EXAMPLE']), says(r.ARRIVAL)], [spend, spend], 'saying it is a spend frees both sides');
+      eq([r['SAM EXAMPLE'].transferOptions, r.ARRIVAL.transferOptions], [[r.ARRIVAL.id], [r['SAM EXAMPLE'].id]], 'and each is still offered the other');
+      imports.updateRow(db, r['SAM EXAMPLE'].id, { kind: null });
+
+      // The other side can be in another month's upload.
+      imports.addFile(db, { monthId: oct, accountId: spare, filename: 'oct.csv', text: statement('33334444', ['01 Oct 2026', 'OTR', 'LATE ARRIVAL', '70.00']) });
+      eq(says(read(oct)['LATE ARRIVAL']), ['transfer', false, { accountName: 'Joint', on: '2026-09-30' }], "matched across two months' uploads");
+      eq(says(read(sep)['LATE ONE']), ['transfer', false, { accountName: 'Spare', on: '2026-10-01' }], 'from either one');
+      eq(read(sep)['LATE ONE'].transferMatch.rowId, null, 'with no row to show for it here');
+      imports.discardBatch(db, imports.getReview(db, oct).batch.id);
+      eq(says(read(sep)['LATE ONE']), spend, 'and not with one that was discarded');
+      db.close();
+    }
+
+    /* ---- a Monzo connection's pot moves ---- */
+    {
+      const { db, sep, joint } = setup();
+      const monzo = banks.createBank(db, { name: 'Monzo', preset: 'monzo' });
+      const app = accounts.insertAccount(db, { name: 'App', kind: 'main', owner_member_id: null, sort_order: 2, color: null });
+      banks.setAccountBank(db, app, monzo, null);
+      const { toParsedRows } = require(path.join(root, 'build', 'main', 'bank', 'transactions.js'));
+      const feed = toParsedRows([
+        ['2026-09-04', 'Lunch pot', -20], ['2026-09-05', 'Lunch pot', 4], ['2026-09-04', 'Corner Cafe', -4],
+        ['2026-09-04', 'Lunch pot', 20], ['2026-09-05', 'Lunch pot', -4], ['2026-09-06', 'Lunch pot', 7], ['2026-09-07', 'Lunch pot', -7],
+      ].map(([date, description, amount], i) => ({ id: `t${i}`, date, description, amount, category: 'uncategorized' })));
+      const names = (id) => imports.getReview(db, sep).accounts.find((a) => a.account.id === id).rows.map((r) => `${r.name} ${r.direction === 'debit' ? '-' : ''}${r.amountCents / 100}`);
+      imports.addSyncedRows(db, { monthId: sep, accountId: app, filename: 'Bank, 2026-09', rows: feed });
+      eq(names(app), ['Corner Cafe -4', 'Lunch pot 7', 'Lunch pot -7'], 'both sides of a pot move on one day are skipped, and nothing else');
+      imports.addSyncedRows(db, { monthId: sep, accountId: joint, filename: 'Bank, 2026-09', rows: feed });
+      eq(names(joint).length, 7, "another bank's rows are all kept");
+      const kept = db.prepare(`SELECT id FROM import_rows WHERE descriptor_raw = 'Lunch pot' AND amount_cents = 2000 AND direction = 'debit' ORDER BY id`).get();
+      const cat = months.addItemByName(db, { monthId: sep, groupId: months.insertGroup(db, { name: 'Food', kind: 'spend', sort_order: 0, collapsed: 0 }), name: 'Lunches', bank_account_id: null });
+      imports.updateRow(db, kept.id, { categoryId: months.getItemById(db, cat).category_id });
+      eq(names(app).filter((n) => n.endsWith('20')), ['Lunch pot -20', 'Lunch pot 20'], 'one you gave a category is not hidden');
+      db.close();
+    }
+
     /* ---- end to end: upload, match, confirm, re-upload, learn, undo ---- */
     {
       const { HIGH_CONFIDENCE } = require(path.join(root, 'build', 'main', 'import', 'classifier.js'));
@@ -532,9 +596,13 @@ app.whenReady().then(async () => {
       const [newArta, newShop, newAlex] = octRows.slice(3);
       eq(newArta.prediction.label, cat(out), 'a merchant imported before is predicted as its category');
       assert(newArta.prediction.confidence >= HIGH_CONFIDENCE, 'confidently');
-      eq([newArta.categoryId, newArta.labels.map((l) => l.key)], [cat(out), ['not_in_month']], "and pre-filled, though October has no line for it yet");
+      eq([newArta.categoryId, newArta.labels.map((l) => l.key)], [null, ['uncategorised']], 'but not suggested while October has no line for it');
+      imports.updateRow(db, newArta.id, { categoryId: cat(out), included: true });
+      const picked = imports.getReview(db, oct).accounts[0].rows[3];
+      eq([picked.categoryId, picked.included, picked.labels.map((l) => l.key)], [cat(out), true, ['not_in_month']], 'though you can pick it');
+      imports.updateRow(db, newArta.id, { categoryId: null, included: null });
       eq(newShop.prediction.label, cat(groc), "a matched entry teaches its category too");
-      eq([newAlex.kind, newAlex.labels.map((l) => l.key)], ['transfer', ['transfer']], 'a marked transfer teaches transfers');
+      eq([newAlex.kind, newAlex.maybeTransfer, newAlex.labels.map((l) => l.key)], ['spend', true, ['uncategorised']], 'a marked transfer teaches the app to ask, not to decide');
 
       // Merging categories is followed, since labels are read through the entry.
       categories.mergeCategories(db, cat(out), cat(groc));

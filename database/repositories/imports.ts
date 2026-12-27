@@ -37,9 +37,11 @@ import { guessStatementAccount, readStatement, hashText, type ReadStatement } fr
 import { fingerprintRows } from '../../main/import/fingerprint';
 import type { ParsedRow } from '../../main/import/presets/types';
 import { getPreset } from '../../main/import/presets';
-import { assessRow, type RowAssessment, type RowDecisions } from '../../main/import/labels';
-import { train, type Classifier, type Prediction, type TrainingExample } from '../../main/import/classifier';
+import { assessRow, maybeTransfer, type RowAssessment, type RowFacts, type RowDecisions } from '../../main/import/labels';
+import { LOW_CONFIDENCE, train, type Classifier, type Prediction, type TrainingExample } from '../../main/import/classifier';
 import { rankPurchases, REFUND_WINDOW_DAYS, type Purchase } from '../../main/import/refunds';
+import { pairedMoves } from '../../main/import/pots';
+import { learnPartners, namedAccount, pairTransfers, OFFER_DAYS, type Movement, type Pairing, type TransferMatch } from '../../main/import/transfers';
 import { getAccountById, listAccounts } from './accounts';
 import { getBank, listBanks, setAccountIdentifier } from './banks';
 import { cleanName } from './categories';
@@ -281,16 +283,37 @@ interface StoredRow {
   refund_of_row_id: number | null;
   refund_none: 0 | 1;
   bank_account_id: number;
+  /** 1 for a row fetched from Monzo by the bank connection. */
+  monzo_feed: 0 | 1;
+}
+
+const STORED_ROW_SQL = `
+  SELECT r.*, f.bank_account_id,
+         COALESCE(k.preset = 'monzo' AND json_extract(r.raw, '$.source') = 'banksync', 0) AS monzo_feed
+    FROM import_rows r
+    JOIN import_files f ON f.id = r.file_id
+    JOIN bank_accounts ba ON ba.id = f.bank_account_id
+    LEFT JOIN banks k ON k.id = ba.bank_id`;
+
+/** The rows without Monzo's pot moves. The connection lists a pot's side and
+ *  the account's side with one name and day, and says of neither that it is a
+ *  pot (a CSV does, so its preset drops them). They stay stored, only never
+ *  shown or imported. A row you gave a category or an entry is kept. */
+function withoutPotMoves(rows: StoredRow[]): StoredRow[] {
+  const feed = rows.filter((r) => r.monzo_feed && r.category_id === null && r.linked_entry_id === null && r.included !== 1);
+  const pots = pairedMoves(feed.map((r) => ({
+    key: [r.bank_account_id, r.spent_on, r.descriptor_raw.trim()].join('\u0000'),
+    cents: r.amount_cents === null ? null : r.direction === 'debit' ? -r.amount_cents : r.amount_cents,
+  })));
+  const drop = new Set(feed.filter((_, i) => pots.has(i)).map((r) => r.id));
+  return rows.filter((r) => !drop.has(r.id));
 }
 
 /** A batch's rows, file by file in the order added, each in statement order. */
 function batchRows(db: Database.Database, batchId: number): StoredRow[] {
-  return db
-    .prepare(
-      `SELECT r.*, f.bank_account_id FROM import_rows r JOIN import_files f ON f.id = r.file_id
-        WHERE f.batch_id = ? ORDER BY f.id, r.row_index`
-    )
-    .all(batchId) as StoredRow[];
+  return withoutPotMoves(
+    db.prepare(`${STORED_ROW_SQL} WHERE f.batch_id = ? ORDER BY f.id, r.row_index`).all(batchId) as StoredRow[]
+  );
 }
 
 const decisionsOf = (r: StoredRow): RowDecisions => ({
@@ -400,10 +423,85 @@ interface AssessedRow {
   row: StoredRow;
   prediction: Prediction | null;
   duplicates: ImportDuplicate[];
+  transfer: TransferMatch | null;
+  transferOptions: number[];
+  maybeTransfer: boolean;
   assessment: RowAssessment;
   /** Money in: the purchase it refunds, and whether that was only suggested. */
   refund: { purchase: ImportRefundPurchase; suggested: boolean } | null;
   refundCandidates: ImportRefundPurchase[];
+}
+
+/** Rows of other uploads that may be, or once were, one side of a transfer:
+ *  neither written nor matched to an entry. */
+function unwrittenElsewhere(db: Database.Database, batchId: number): StoredRow[] {
+  const rows = db
+    .prepare(
+      `${STORED_ROW_SQL}
+         JOIN import_batches b ON b.id = f.batch_id
+        WHERE f.batch_id <> ? AND b.status <> 'discarded' AND r.spent_on IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM budget_item_actual_entries e WHERE e.import_row_id = r.id)
+          AND NOT EXISTS (SELECT 1 FROM budget_incomes i WHERE i.import_row_id = r.id)
+        ORDER BY r.id`
+    )
+    .all(batchId) as StoredRow[];
+  return withoutPotMoves(rows);
+}
+
+/** The batch's rows shown to be between your own accounts, each with its
+ *  other side. A row you decided is something else, that resembles one of
+ *  your categories, or that may be a spend you typed, is never one. Earlier
+ *  uploads teach which names go with which account. */
+function transfersOf(
+  db: Database.Database,
+  batchId: number,
+  facts: Array<{ row: StoredRow; prediction: Prediction | null; alreadyImported: boolean; duplicates: ImportDuplicate[] }>,
+  predict: (row: StoredRow) => Prediction | null
+): Pairing {
+  const open = (r: StoredRow, p: Prediction | null) => {
+    if (r.parse_error || r.not_completed || r.spent_on === null || r.amount_cents === null || r.direction === null) return false;
+    if (r.kind === 'transfer') return true;
+    const decided = r.category_id !== null || r.linked_entry_id !== null || r.included === 1 ||
+      r.refund_of_entry_id !== null || r.refund_of_row_id !== null || r.refund_none === 1;
+    return !decided && !(p && p.label !== 'transfer' && p.confidence >= LOW_CONFIDENCE);
+  };
+  const mine = facts
+    .filter((f) => !f.alreadyImported && (f.row.kind === 'transfer' || f.duplicates.length === 0) && open(f.row, f.prediction))
+    .map((f) => f.row);
+  if (mine.length === 0) return { matches: new Map(), options: new Map() };
+  const dates = mine.map((r) => r.spent_on as string).sort();
+  // Overlapping statements hold the same row twice; this upload's copy stands.
+  const seen = new Set(facts.map((f) => f.row.fingerprint).filter((x) => x !== null));
+  const near = (on: string) =>
+    Date.parse(on) >= Date.parse(dates[0]) - OFFER_DAYS * 86_400_000 &&
+    Date.parse(on) <= Date.parse(dates[dates.length - 1]) + OFFER_DAYS * 86_400_000;
+  const others = unwrittenElsewhere(db, batchId).filter((r) => {
+    if (r.fingerprint !== null && seen.has(r.fingerprint)) return false;
+    if (r.fingerprint !== null) seen.add(r.fingerprint);
+    // Older rows only teach names, so what they resemble doesn't matter.
+    return r.kind !== 'spend' && open(r, near(r.spent_on as string) ? predict(r) : null);
+  });
+  const accounts = listAccounts(db);
+  const movements = [...mine, ...others].map((r): Movement => ({
+    id: r.id,
+    accountId: r.bank_account_id,
+    on: r.spent_on as string,
+    cents: r.amount_cents as number,
+    direction: r.direction as 'debit' | 'credit',
+    features: JSON.parse(r.features || '{}'),
+    marked: r.kind === 'transfer',
+    freed: r.kind === 'spend',
+    raw: r.descriptor_raw,
+    name: r.descriptor_clean,
+    names: namedAccount(r.descriptor_raw, r.bank_account_id, accounts),
+  }));
+  const partners = learnPartners(movements, pairTransfers(movements).matches);
+  const { matches, options } = pairTransfers(movements, partners);
+  const here = new Set(facts.map((f) => f.row.id));
+  for (const m of movements) {
+    if (m.names !== null && !m.freed && here.has(m.id) && !matches.has(m.id)) matches.set(m.id, { accountId: m.names, on: null, otherId: null });
+  }
+  return { matches, options: new Map([...options].map(([id, ids]) => [id, ids.filter((x) => here.has(x))])) };
 }
 
 /** An entry as a purchase money in may refund, with what is left of it
@@ -473,20 +571,23 @@ function assessBatch(db: Database.Database, batch: ImportBatch, month: BudgetMon
   // Two overlapping statements in one upload hold the same rows: the copy in
   // the later file is already in, through the earlier one.
   const earlier = new Set<string>();
-  const facts = batchRows(db, batch.id).map((row) => {
-    const inEarlierFile = row.fingerprint !== null && earlier.has(row.fingerprint);
-    const alreadyImported = inEarlierFile || (row.fingerprint !== null && !!imported.get(row.fingerprint, batch.id));
-    if (row.fingerprint !== null) earlier.add(row.fingerprint);
-    const prediction = classifier.predict({
+  const predict = (row: StoredRow) =>
+    classifier.predict({
       descriptorClean: row.descriptor_clean,
       features: JSON.parse(row.features || '{}'),
       accountId: row.bank_account_id,
       amountCents: row.amount_cents,
     });
-    return { row, prediction, alreadyImported, duplicates: duplicatesOf(db, row) };
+  const read = batchRows(db, batch.id).map((row) => {
+    const inEarlierFile = row.fingerprint !== null && earlier.has(row.fingerprint);
+    const alreadyImported = inEarlierFile || (row.fingerprint !== null && !!imported.get(row.fingerprint, batch.id));
+    if (row.fingerprint !== null) earlier.add(row.fingerprint);
+    return { row, prediction: predict(row), alreadyImported, duplicates: duplicatesOf(db, row) };
   });
-  const assess = (f: (typeof facts)[number], refundTarget?: 'same_month' | 'earlier_month' | 'skipped' | null) =>
-    assessRow({
+  const transfers = transfersOf(db, batch.id, read, predict);
+  const facts = read.map((f) => ({ ...f, transfer: transfers.matches.get(f.row.id) ?? null, transferOptions: transfers.options.get(f.row.id) ?? [] }));
+  const assess = (f: (typeof facts)[number], refundTarget?: 'same_month' | 'earlier_month' | 'skipped' | null) => {
+    const known: RowFacts = {
       monthKey: month.month,
       spentOn: f.row.spent_on,
       direction: f.row.direction,
@@ -499,12 +600,15 @@ function assessBatch(db: Database.Database, batch: ImportBatch, month: BudgetMon
       inMonth: (id) => planned.has(id),
       stored: decisionsOf(f.row),
       refundTarget,
-    });
+      ownTransfer: f.transfer !== null,
+    };
+    return { assessment: assessRow(known), maybeTransfer: maybeTransfer(known) };
+  };
 
   const out = new Map<number, AssessedRow>();
   for (const f of facts) {
     if (f.row.direction === 'credit') continue;
-    out.set(f.row.id, { ...f, assessment: assess(f), refund: null, refundCandidates: [] });
+    out.set(f.row.id, { ...f, ...assess(f), refund: null, refundCandidates: [] });
   }
 
   // Rows of this upload that will be written as entries: purchases a refund
@@ -590,17 +694,17 @@ function assessBatch(db: Database.Database, batch: ImportBatch, month: BudgetMon
       target = purchase.read.sameMonth ? 'same_month' : 'earlier_month';
       refund = { purchase: purchase.read, suggested: !chosen(f) };
     }
-    const assessment = assess(f, target);
+    const { assessment, maybeTransfer: maybe } = assess(f, target);
     if (assessment.writesAs === 'refund' && refund) assessment.categoryId = refund.purchase.categoryId;
     if (assessment.included && purchase) taken.set(key(purchase.read), (taken.get(key(purchase.read)) ?? 0) + (r.amount_cents as number));
     const offered = candidates.slice(0, REFUND_CHOICES).map((c) => c.read);
     if (refund && !offered.some((c) => key(c) === key(refund!.purchase))) offered.unshift(refund.purchase);
-    out.set(r.id, { ...f, assessment, refund, refundCandidates: offered });
+    out.set(r.id, { ...f, assessment, maybeTransfer: maybe, refund, refundCandidates: offered });
   }
   return facts.map((f) => out.get(f.row.id) as AssessedRow);
 }
 
-function toRowRead(a: AssessedRow): ImportRowRead {
+function toRowRead(a: AssessedRow, accountName: (id: number) => string, here: Set<number>): ImportRowRead {
   const r = a.row;
   return {
     id: r.id,
@@ -621,6 +725,13 @@ function toRowRead(a: AssessedRow): ImportRowRead {
     included: a.assessment.included,
     teaches: a.assessment.teaches,
     prediction: a.prediction,
+    transferMatch: a.transfer && a.assessment.kind === 'transfer' ? {
+      accountName: accountName(a.transfer.accountId),
+      on: a.transfer.on,
+      rowId: a.transfer.otherId !== null && here.has(a.transfer.otherId) ? a.transfer.otherId : null,
+    } : null,
+    transferOptions: a.transferOptions,
+    maybeTransfer: a.maybeTransfer,
     labels: a.assessment.labels,
     duplicates: a.duplicates,
     writesAs: a.assessment.writesAs,
@@ -703,16 +814,19 @@ export function getReview(db: Database.Database, monthId: number): ImportReview 
         .all(batch.id) as Array<{ id: number; bank_account_id: number; filename: string; createdAt: string; rowCount: number }>)
     : [];
   const banks = new Map(listBanks(db).map((k) => [k.id, k]));
+  const accounts = listAccounts(db);
+  const here = new Set(assessed.map((a) => a.row.id));
+  const accountName = (id: number) => accounts.find((a) => a.id === id)?.name ?? 'another account';
   return {
     month: { id: month.id, month: month.month },
     batch: batch ? { id: batch.id, status: 'pending', createdAt: batch.created_at } : null,
-    accounts: listAccounts(db).map((account) => ({
+    accounts: accounts.map((account) => ({
       account,
       bank: account.bank_id === null ? null : banks.get(account.bank_id) ?? null,
       files: files
         .filter((f) => f.bank_account_id === account.id)
         .map(({ id, filename, rowCount, createdAt }) => ({ id, filename, rowCount, createdAt })),
-      rows: assessed.filter((a) => a.row.bank_account_id === account.id).map(toRowRead),
+      rows: assessed.filter((a) => a.row.bank_account_id === account.id).map((a) => toRowRead(a, accountName, here)),
     })),
     plan: planOf(db, monthId),
     categories: pickerOf(db, monthId),

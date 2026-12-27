@@ -59,61 +59,6 @@ export function shortDate(iso) {
   return `${d} ${MONTH_NAMES[m - 1].slice(0, 3)}`;
 }
 
-/** A section's rows with the inert ones sunk to the bottom, each half in
- *  the statement's own order. */
-export function sinkBlocked(rows) {
-  return [...rows.filter((r) => !isInert(r)), ...rows.filter(isInert)];
-}
-
-/* The order the filter chips are offered in: what wants a look first, then
-   what cannot go in, then the notes. */
-const SEVERITY_ORDER = { warn: 0, block: 1, info: 2 };
-
-/** Every label present in the review, with how many rows carry it, for the
- *  filter chips: [{ key, text, severity, count }]. 'ok' is never one. */
-export function labelCounts(accounts) {
-  const byKey = new Map();
-  for (const a of accounts) {
-    for (const r of a.rows) {
-      for (const l of r.labels) {
-        if (!(l.severity in SEVERITY_ORDER)) continue;
-        const hit = byKey.get(l.key) || { key: l.key, text: l.text, severity: l.severity, count: 0 };
-        hit.count += 1;
-        byKey.set(l.key, hit);
-      }
-    }
-  }
-  return [...byKey.values()].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
-}
-
-/** A row whose only warning is that it falls outside the month: a long
- *  statement brings hundreds of these, and they fold away by default. The
- *  label comes from main/import/labels.ts, where a month takes the month
- *  before as well as its own, so a row from the month before never folds. "No
- *  category" doesn't count as a warning here: it is on most rows of a first
- *  import, and is about the tick rather than something to look at. */
-export function onlyOutOfMonth(row) {
-  const warns = row.labels.filter((l) => l.severity === "warn" && l.key !== "uncategorised");
-  return warns.length === 1 && warns[0].key === "out_of_month";
-}
-
-/** The review's sections, [{ entry, rows }], split in two: each account's
- *  own rows, and its transfers, which leave it for one Transfers section at
- *  the foot of the list. A transfer is money moving between the household's
- *  own accounts, so it is no part of any one account's spending. Both keep
- *  the accounts' order and the rows' own, and drop an account left with
- *  none: an account of only transfers draws no section of its own. */
-export function splitTransfers(sections) {
-  const own = [], transfers = [];
-  for (const { entry, rows } of sections) {
-    const moved = rows.filter((r) => r.kind === "transfer");
-    const rest = rows.filter((r) => r.kind !== "transfer");
-    if (rest.length > 0) own.push({ entry, rows: rest });
-    if (moved.length > 0) transfers.push({ entry, rows: moved });
-  }
-  return { sections: own, transfers };
-}
-
 /** Whether Confirm would write this row as an entry: ticked, importable, a
  *  spend rather than a transfer, not matched to an entry already there, and
  *  with an amount and a category to write. */
@@ -126,6 +71,117 @@ export const willImport = (row) =>
 export const willReturn = (row) =>
   row.included && !isInert(row) && row.kind === "spend" && row.amountCents != null &&
   (row.writesAs === "refund" || row.writesAs === "money_back") ? row.writesAs : null;
+
+/** What a list of rows can be narrowed by: every day from its first to its
+ *  last, the amounts in it (so each step of a slider changes something, however
+ *  far apart they are), and its accounts. */
+export function filterChoices(rows) {
+  const dates = rows.map((r) => r.spentOn).filter(Boolean).sort();
+  const days = [];
+  for (let t = Date.parse(dates[0]); t <= Date.parse(dates[dates.length - 1]); t += 86_400_000) days.push(new Date(t).toISOString().slice(0, 10));
+  const amounts = [...new Set(rows.map((r) => r.amountCents).filter((c) => c != null))].sort((a, b) => a - b);
+  return { days, amounts, accounts: [...new Set(rows.map((r) => r.account).filter(Boolean))] };
+}
+
+/** Whether a row passes every filter that is set. `days` and `amounts` are
+ *  [from, to], both included, or null; no accounts means all of them. */
+export function matchesFilters(row, { days, amounts, accounts }) {
+  const within = (value, range) => !range || (value != null && value >= range[0] && value <= range[1]);
+  return within(row.spentOn, days) && within(row.amountCents, amounts) && (accounts.length === 0 || accounts.includes(row.account));
+}
+
+/** Whether two dates are a day apart, or a Friday or Saturday and the Monday
+ *  after. The same rule pairs transfers in `main/import/transfers.ts`. */
+export function withinADay(a, b) {
+  const [from, to] = [Date.parse(a), Date.parse(b)].sort((x, y) => x - y);
+  const reach = new Date(to).getUTCDay() !== 1 ? 1 : { 5: 3, 6: 2 }[new Date(from).getUTCDay()] || 1;
+  return to - from <= reach * 86_400_000;
+}
+
+/** Transfers as one line each: the two halves in this upload together, or the
+ *  one half here when the other is in another upload. A half whose other side
+ *  has not been found is on its own in `lone`. */
+export function transferLines(rows) {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const done = new Set(), pairs = [], lone = [];
+  for (const r of rows) {
+    if (done.has(r.id)) continue;
+    const m = r.transferMatch;
+    if (!m || m.on == null) { lone.push(r); continue; }
+    const other = byId.get(m.rowId) || null;
+    if (other) done.add(other.id);
+    const out = r.direction === "debit";
+    pairs.push({
+      id: other && !out ? other.id : r.id, amountCents: r.amountCents, whole: !!other,
+      from: out ? r.account : m.accountName, to: out ? m.accountName : r.account,
+      left: out ? r.spentOn : m.on, arrived: out ? m.on : r.spentOn,
+      rows: other ? (out ? [r, other] : [other, r]) : [r],
+    });
+  }
+  return { pairs, lone };
+}
+
+/** Whether a row answers a search: by any part of its name, or by its amount
+ *  from the first digit, so "36" finds 36.00 and 361.20 but not 12.36. The
+ *  sign, currency and thousands commas can be typed or left out. */
+export function matchesSearch(row, query) {
+  const text = query.trim().toLowerCase();
+  if (!text || row.name.toLowerCase().includes(text)) return true;
+  const digits = text.replace(/[\s,+\-−]|\p{Sc}/gu, "");
+  return /^(\d+\.?\d*|\.\d+)$/.test(digits) && row.amountCents != null &&
+    (row.amountCents / 100).toFixed(2).startsWith(digits.startsWith(".") ? `0${digits}` : digits);
+}
+
+/**
+ * Where every row of the review belongs: { cats, waiting, moneyBack, matched,
+ * transfers, leftOut, outside, refused }, newest first, each row in one place
+ * and carrying its account's name as `account`.
+ *
+ * `cats` is every category with the rows going into it (`rows`), the waiting
+ * ones the server thinks are its (`probable`, which are in `waiting` too), and
+ * what the month will have spent on it: beforeCents, afterCents, plannedCents,
+ * and `over`, when these rows are what takes it past its plan or further past.
+ *
+ * `aside` is the ids of rows taken out of a category just now. They wait for
+ * another one, and are not offered back as probable. Any other row unticked by
+ * hand is one that was left out.
+ */
+export function sortReview(review, aside = new Set()) {
+  const rows = review.accounts
+    .flatMap((a) => a.rows.map((r) => ({ ...r, account: a.account.name })))
+    .sort((a, b) => (b.spentOn || "").localeCompare(a.spentOn || ""));
+  const out = { waiting: [], moneyBack: [], matched: [], transfers: [], leftOut: [], outside: [], refused: [] };
+  const placed = new Map();
+  for (const r of rows) {
+    const back = willReturn(r);
+    if (isInert(r)) out.refused.push(r);
+    else if (r.decisions.linkedEntryId != null) out.matched.push(r);
+    else if (r.kind === "transfer") out.transfers.push(r);
+    else if (willImport(r) || (back === "refund" && r.categoryId != null)) placed.set(r.categoryId, [...(placed.get(r.categoryId) || []), r]);
+    else if (back) out.moneyBack.push(r);
+    else if (aside.has(r.id)) out.waiting.push(r);
+    else if (r.decisions.included === false) out.leftOut.push(r);
+    else if (r.labels.some((l) => l.key === "out_of_month")) out.outside.push(r);
+    else out.waiting.push(r);
+  }
+  // A row can only be placed where it can be seen, so a category the review
+  // did not list still gets a page.
+  const known = new Set(review.categories.map((c) => c.id));
+  const missing = [...placed.keys()].filter((id) => !known.has(id))
+    .map((id) => ({ id, name: review.plan.find((p) => p.categoryId === id)?.name || "Another category", groupId: "missing", groupName: "Other", inMonth: false }));
+  const cats = [...review.categories, ...missing].map((c) => {
+    const mine = placed.get(c.id) || [];
+    const line = review.plan.find((p) => p.categoryId === c.id);
+    const plannedCents = line ? line.plannedCents : 0, beforeCents = line ? line.actualCents : 0;
+    const added = mine.reduce((n, r) => n + (r.direction === "credit" ? -r.amountCents : r.amountCents), 0);
+    return {
+      ...c, plannedCents, beforeCents, afterCents: beforeCents + added,
+      over: added > 0 && beforeCents + added > plannedCents,
+      rows: mine, probable: out.waiting.filter((r) => r.categoryId === c.id && !aside.has(r.id)),
+    };
+  });
+  return { cats, ...out };
+}
 
 /**
  * What Confirm would do, worked out from the review as it stands:

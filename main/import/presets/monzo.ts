@@ -11,6 +11,7 @@
    reverse); each such pair is dropped. Everything else is kept.
    ============================================================ */
 import { cleanDescriptor } from '../clean';
+import { pairedMoves } from '../pots';
 import { RowErrors, dmyShortToIso, dmyToIso, hasColumns, parseSignedCents, sameHeader, splitSigned } from './common';
 import type { CsvRecord, ParsedRow, Preset } from './types';
 
@@ -26,22 +27,10 @@ const SHORT_OPTIONAL = ['Subtitle', 'Currency', 'Categories'];
 /** Indexes of the short export's pot moves: rows paired with another of the
  *  same Title and Created minute and the opposite amount, each row once. */
 function potMoves(records: CsvRecord[]): Set<number> {
-  const open = new Map<string, number[]>();
-  const paired = new Set<number>();
-  records.forEach((raw, i) => {
-    const cents = parseSignedCents(raw['Amount'] ?? '');
-    if (cents === null || cents === 0) return;
-    const at = `${(raw['Title'] ?? '').trim()}\u0000${(raw['Created'] ?? '').trim()}`;
-    const partners = open.get(`${at}\u0000${-cents}`);
-    if (partners && partners.length > 0) {
-      paired.add(partners.shift() as number);
-      paired.add(i);
-      return;
-    }
-    const mine = `${at}\u0000${cents}`;
-    open.set(mine, [...(open.get(mine) ?? []), i]);
-  });
-  return paired;
+  return pairedMoves(records.map((raw) => ({
+    key: `${(raw['Title'] ?? '').trim()}\u0000${(raw['Created'] ?? '').trim()}`,
+    cents: parseSignedCents(raw['Amount'] ?? ''),
+  })));
 }
 
 function parseShort(records: CsvRecord[]): ParsedRow[] {

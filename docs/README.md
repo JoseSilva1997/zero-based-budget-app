@@ -45,6 +45,8 @@ New to the codebase? Read the **feature** docs first; they explain a whole featu
 | 2026-12-06 | Statements first, and Fetch from bank's dates | Upload transactions, Bank connection | [decisions](key-decisions/2026-12-06-fetch-from-bank-second_decisions.md) |
 | 2026-12-06 | A month adopts the groups it shows | Month Budget, Categories | [decisions](key-decisions/2026-12-06-month-adopts-groups_decisions.md) |
 | 2026-12-06 | Groups keep their column, and a drop between cards inserts | Month Budget | [decisions](key-decisions/2026-12-06-group-columns-and-drop_decisions.md) |
+| 2026-12-23 | A browser preview for UI work | Workflow | [decisions](key-decisions/2026-12-23-browser-preview_decisions.md) |
+| 2026-12-26 | The import review, one category at a time | Upload transactions | [decisions](key-decisions/2026-12-26-review-by-category_decisions.md) |
 
 ### Pull requests (until 2026-10-30)
 

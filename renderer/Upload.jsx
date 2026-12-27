@@ -4,20 +4,19 @@
    Two steps in one sheet. Upload: one drop zone for every statement, which
    holds the CSVs dropped on it until Review, and then asks in one dialog
    which account each is for (started on the backend's guess) before sending
-   them. Review: every parsed row in one list, a separator per
-   account and the transfers gathered at the foot, with the classifier's
-   guess and the labels that say why a row is or is not ticked. Confirm writes the ticked rows as entries in the month
-   you are on.
+   them. Review (Review.jsx): the household's categories one at a time, each
+   with the transactions that go in it. Confirm writes those as entries in the
+   month you are on.
 
    The review is the server's, recomputed on every read (classifier, labels,
    duplicates), so after any change the sheet reads it again rather than
-   patching its own copy. Only the over-plan line is worked out here, because
-   it has to follow every tick as it happens.
+   patching its own copy.
    ============================================================ */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, AnchoredMenu, ConfirmDialog, DatePick, EmptyState, Icons, Modal, Sheet, TextInline } from './ui/index.js';
-import { confirmReceipt, cx, fetchWindow, fmt, importOutcome, isBlocked, isInert, labelCounts, monthLabel, onlyOutOfMonth, shortDate, sinkBlocked, splitTransfers } from './lib/index.js';
+import { Alert, AnchoredMenu, ConfirmDialog, DatePick, Icons, Modal, Sheet } from './ui/index.js';
+import { confirmReceipt, cx, fetchWindow, fmt, monthLabel, shortDate } from './lib/index.js';
 import { MONTH_NAMES } from './lib/dates.js';
+import { ReviewStep, useDecisions } from './Review.jsx';
 import { useStore } from './store.jsx';
 
 /* The statement formats House Budget reads, by preset key, as a household
@@ -522,502 +521,11 @@ function UploadStep({ review, month, period, today, onChanged, onReview, onAskin
   );
 }
 
-/* ---- one row of the review --------------------------------------------
-   The bank's facts (date, amount) are shown and never edited: they are fixed
-   on the entry after import if they need fixing. What is yours to decide is
-   the tick, the name, the category and the entry's note. The note sits on a
-   line under the row, opened from its actions and kept open once written; a
-   row that writes no entry of its own (matched, a transfer, blocked, money
-   back) takes none.
-
-   Money in has no category of its own. A refund takes its purchase's, and
-   nets against it; money back is income. Where a "Same as existing" would
-   be, its menu has "Refund of…": the purchases it could be, a search for
-   any other, and "No purchase". A row with a purchase says "Refund of H&M,
-   27 Oct" where its labels would be. */
-function ReviewRow({ row, review, currency, onUpdate, lockTransfers }) {
-  // Blocked: cannot be ticked. Inert: nothing about it can be changed, so it
-  // is dimmed and sunk. They differ only for a row waiting on a category.
-  const blocked = isBlocked(row);
-  const inertRow = isInert(row);
-  const transfer = row.kind === "transfer";
-  const linkedId = row.decisions.linkedEntryId;
-  const linked = linkedId != null ? (row.duplicates.find((d) => d.id === linkedId) || { id: linkedId, name: null, spentOn: null }) : null;
-  const [picking, setPicking] = useState(false);
-  const [noting, setNoting] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const closeMenu = useCallback(() => setMenuOpen(false), []);
-  const menuBtn = useRef(null);
-  const inert = inertRow || !!linked;
-  const moneyIn = row.direction === "credit";
-  const note = row.decisions.note || "";
-  const notable = !inert && !transfer && (!moneyIn || row.writesAs === "refund");
-  const noteOpen = notable && (noting || note !== "");
-  const noteLine = useRef(null);
-  useEffect(() => {
-    if (noting) noteLine.current?.querySelector("input")?.focus();
-  }, [noting]);
-
-  const link = (d) => { setPicking(false); onUpdate(row, { linkedEntryId: d.id }); };
-  const refundCell = moneyIn && row.refund && !transfer && !inertRow;
-  /* Every row ends in the same two buttons: the note, and a menu with the
-     row's other options (Transfer, Refund of…, Same as existing…, Unlink).
-     The pencil stays in place, disabled, on a row that writes no entry of
-     its own, so the menu button never shifts between rows. */
-  const options = [];
-  if (linked) {
-    options.push({ key: "unlink", attr: { "data-unlink": "", "aria-label": `Unlink ${row.name}` }, text: "Unlink",
-      hint: "Import it as its own entry", run: () => onUpdate(row, { linkedEntryId: null }) });
-  } else {
-    if (moneyIn && !inertRow && !transfer) {
-      options.push({ key: "refund", attr: { "data-refund-of": "" }, text: "Refund of…",
-        hint: "Choose the purchase this money gives back for", run: () => setPicking(true) });
-    }
-    if (row.duplicates.length > 0 && !inertRow) {
-      options.push({ key: "same", attr: { "data-same": "" }, text: "Same as existing…",
-        hint: "Match a spend you already typed in", run: () => setPicking(true) });
-    }
-    // Excludes the row and teaches the classifier that this payee is a transfer.
-    options.push({ key: "transfer", attr: { "data-transfer": "", "aria-pressed": transfer }, text: "Transfer",
-      checked: transfer, disabled: inertRow && !transfer,
-      hint: transfer ? "Treat this as spending again" : "Money moved between your own accounts",
-      run: () => onUpdate(row, { kind: transfer ? "spend" : "transfer" }) });
-  }
-  const actions = (
-    <span className="upload-actions">
-      <button type="button" className={cx("icon-btn compact subtle", noteOpen && "is-open")} disabled={!notable}
-        aria-label={`Add a note to ${row.name}`} aria-expanded={noteOpen}
-        title={notable ? "Note" : "This row writes no entry of its own, so it takes no note"}
-        onClick={() => setNoting((n) => !n || note !== "")}><Icons.edit size={14} /></button>
-      <button ref={menuBtn} type="button" data-row-menu className={cx("icon-btn compact subtle", (menuOpen || picking) && "is-open")}
-        aria-label={`More for ${row.name}`} aria-expanded={menuOpen} title="More"
-        onClick={() => (picking ? setPicking(false) : setMenuOpen((o) => !o))}><Icons.down size={14} /></button>
-      {menuOpen && (
-        <AnchoredMenu anchorRef={menuBtn} className="upload-row-menu" label={`Options for ${row.name}`} onClose={closeMenu}>
-          {(close) => options.map((o, i) => (
-            <button key={o.key} type="button" className="move-menu-item" autoFocus={i === 0} disabled={o.disabled} {...o.attr}
-              onClick={() => { close(); o.run(); }}>
-              <span className="upload-menu-text">
-                <span>{o.text}</span>
-                <span className="upload-menu-hint">{o.hint}</span>
-              </span>
-              {o.checked && <Icons.check size={14} />}
-            </button>
-          ))}
-        </AnchoredMenu>
-      )}
-    </span>
-  );
-
-  return (
-    <>
-      <div className={cx("upload-row", inertRow && "is-blocked", linked && "is-linked")} data-row-id={row.id}>
-        {/* A transfer is never ticked. Unless transfers are locked, ticking
-            one makes it a spend again, ticked: it is imported once it has a
-            category. */}
-        <input type="checkbox" className="upload-tick" checked={row.included && !blocked && !linked && !transfer}
-          disabled={blocked || !!linked || (transfer && lockTransfers)}
-          aria-label={`Import ${row.name}`}
-          title={transfer ? (lockTransfers ? "Transfers are locked: unlock them above the list, or use Transfer in the row's menu" : "Import this as spending") : undefined}
-          onChange={() => onUpdate(row, transfer ? { kind: "spend", included: true } : { included: !row.included })} />
-        <span className="num upload-date">{shortDate(row.spentOn)}</span>
-        <TextInline value={row.name} className="upload-name" label={`Name for ${row.name}`}
-          onCommit={(v) => { if (v !== row.name) onUpdate(row, { name: v }); }} />
-        {moneyIn ? (
-          <span className="upload-destination truncate">
-            {transfer || inertRow || row.writesAs !== "refund" ? ""
-              : (review.categories.find((c) => c.id === row.categoryId) || { name: row.refund?.purchase.categoryName || "" }).name}
-          </span>
-        ) : (
-          <CategoryPicker row={row} categories={review.categories} disabled={inert || transfer}
-            onChange={(categoryId) => onUpdate(row, { categoryId })} />
-        )}
-        <span className={cx("num upload-amount", moneyIn && "is-in")}>{row.amountCents == null ? "" : fmt(currency, (moneyIn ? 1 : -1) * row.amountCents / 100, { sign: true })}</span>
-        {refundCell ? (
-          /* The purchase runs on up to the actions, not just the labels column. */
-          <span className="upload-tail">
-            <RefundOf row={row} />
-            {actions}
-          </span>
-        ) : (
-          <>
-            {linked ? (
-              <span className="upload-linked truncate">
-                <Icons.check size={13} />
-                Same as {linked.name || "an existing entry"}{linked.spentOn ? `, ${shortDate(linked.spentOn)}` : ""}
-              </span>
-            ) : <LabelChips row={row} />}
-            {actions}
-          </>
-        )}
-      </div>
-      {noteOpen && (
-        <div className="upload-note" data-note-for={row.id} ref={noteLine}>
-          <TextInline value={note} allowEmpty className="upload-note-field" label={`Note on ${row.name}`}
-            placeholder="Add a note"
-            onCommit={(v) => {
-              if (v !== note) onUpdate(row, { note: v || null });
-              if (!v) setNoting(false);
-            }} />
-        </div>
-      )}
-      {picking && moneyIn && (
-        <RefundCandidates row={row} currency={currency}
-          onPick={(refundOf) => { setPicking(false); onUpdate(row, { refundOf }); }} />
-      )}
-      {picking && !linked && !moneyIn && (
-        <div className="upload-candidates" data-candidates-for={row.id} role="group" aria-label={`Entries ${row.name} may be the same as`}>
-          <div className="eyebrow upload-candidates-head">Already in this month</div>
-          {row.duplicates.map((d) => (
-            <div key={d.id} className="upload-candidate">
-              <span className="num upload-date">{shortDate(d.spentOn)}</span>
-              <span className="upload-candidate-name truncate">{d.name || "Unnamed"}</span>
-              <span className="upload-candidate-cat truncate">{d.categoryName}</span>
-              <span className="num upload-amount">{fmt(currency, -d.amountCents / 100)}</span>
-              <button type="button" className="btn btn-sm" aria-label={`Match to ${d.name || "this entry"}`}
-                onClick={() => link(d)}>Match</button>
-            </div>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
-const monthShort = (key) => MONTH_NAMES[Number(key.slice(5, 7)) - 1].slice(0, 3);
-
-/* What money in gives back for, where a matched row says what it matched:
-   a green "Refund" chip then "of H&M, 5 Sep", or for a purchase in an
-   earlier month "Money back" then "for H&M, 5 Sep" (it counts as income
-   this month, not against September's line). Any other label follows. */
-function RefundOf({ row }) {
-  const p = row.refund.purchase;
-  // The words say what the row is, so no "Refund" or "Money back" chip
-  // repeats them. Any
-  // other label follows the purchase. Choosing another is in the row's menu.
-  const rest = row.labels.filter((l) => SEVERITY_CLASS[l.severity] && l.key !== "refund" && l.key !== "money_back");
-  return (
-    <span className="upload-chips upload-refund" data-refund-for={row.id}>
-      <span className="upload-linked truncate" title={row.refund.suggested ? "Suggested: the likeliest purchase from this shop" : undefined}>
-        Refund of {p.name}, {shortDate(p.spentOn)}
-      </span>
-      {rest.map((l) => <span key={l.key} className={cx("upload-chip", chipClass(l))}>{l.text}</span>)}
-    </span>
-  );
-}
-
-/* The purchases money in could be a refund of, best first, and "No
-   purchase" (plain money in: money back if ticked). The one in use is marked
-   rather than offered. A purchase in an earlier month says which: its
-   refund is money back here, not a refund on that month's line.
-
-   Under the suggestions, a search finds any other purchase, whatever the
-   shop or card: cashback or someone paying you back names no shop. It lists
-   recent purchases as it opens and narrows as you type. */
-const SEARCH_DELAY = 150;
-function RefundCandidates({ row, currency, onPick }) {
-  const { imports } = useStore();
-  const inUse = row.refund ? row.refund.purchase.ref : null;
-  const same = (ref) => inUse && inUse.kind === ref.kind && inUse.id === ref.id;
-  const chose = row.decisions.refundOf;
-  const [query, setQuery] = useState("");
-  const [found, setFound] = useState(null);
-  useEffect(() => {
-    let live = true;
-    const t = setTimeout(() => {
-      imports.refundOptions(row.id, query).then((list) => { if (live) setFound(list); }, () => { if (live) setFound([]); });
-    }, query ? SEARCH_DELAY : 0);
-    return () => { live = false; clearTimeout(t); };
-  }, [imports, row.id, query]);
-  const suggested = new Set(row.refundCandidates.map((p) => `${p.ref.kind}:${p.ref.id}`));
-  const others = (found || []).filter((p) => !suggested.has(`${p.ref.kind}:${p.ref.id}`));
-
-  const option = (p) => (
-    <div key={`${p.ref.kind}:${p.ref.id}`} className="upload-candidate">
-      <span className="num upload-date">{shortDate(p.spentOn)}</span>
-      <span className="upload-candidate-name truncate">{p.name}</span>
-      <span className="upload-candidate-cat truncate">
-        {[p.categoryName, p.sameMonth ? null : `${monthShort(p.month)} · money back`].filter(Boolean).join(" · ")}
-      </span>
-      <span className="num upload-amount" title={p.remainingCents < p.amountCents ? `${fmt(currency, p.remainingCents / 100)} not yet refunded` : undefined}>
-        {fmt(currency, -p.amountCents / 100)}
-      </span>
-      {same(p.ref) ? (
-        <span className="upload-candidate-used">In use</span>
-      ) : (
-        <button type="button" className="btn btn-sm" aria-label={`A refund of ${p.name}, ${shortDate(p.spentOn)}`}
-          onClick={() => onPick(p.ref.kind === "entry" ? { entryId: p.ref.id } : { rowId: p.ref.id })}>Use</button>
-      )}
-    </div>
-  );
-
-  return (
-    <div className="upload-candidates" data-refund-candidates-for={row.id} role="group" aria-label={`Purchases ${row.name} may be a refund of`}>
-      {row.refundCandidates.length > 0 && (
-        <>
-          <div className="eyebrow upload-candidates-head">A refund of</div>
-          {row.refundCandidates.map(option)}
-        </>
-      )}
-      <div className="upload-candidate upload-candidate-search">
-        <span className="upload-search">
-          <Icons.search size={14} />
-          <input className="tinput" type="search" value={query} aria-label="Find a purchase"
-            placeholder={row.refundCandidates.length ? "Another purchase" : "Find the purchase"}
-            autoFocus={row.refundCandidates.length === 0}
-            onChange={(e) => setQuery(e.target.value)} />
-        </span>
-      </div>
-      {others.map(option)}
-      {found && others.length === 0 && (
-        <div className="upload-candidate upload-candidate-none">
-          <span className="upload-candidate-name truncate">{query ? "No purchase matches" : "No other purchases"}</span>
-          <span className="upload-candidate-cat truncate">From the last 90 days, with room for this refund</span>
-        </div>
-      )}
-      <div className="upload-candidate upload-candidate-none">
-        <span className="upload-candidate-name truncate">{row.refundCandidates.length || others.length ? "None of these" : "No purchase"}</span>
-        <span className="upload-candidate-cat truncate">Money back if ticked</span>
-        {chose === "none" ? (
-          <span className="upload-candidate-used">In use</span>
-        ) : (
-          <button type="button" className="btn btn-sm" onClick={() => onPick("none")}>No purchase</button>
-        )}
-      </div>
-      {chose != null && (
-        <div className="upload-candidate upload-candidate-none">
-          <span className="upload-candidate-name truncate">Go back to the suggestion</span>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => onPick(null)}>Reset</button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* The labels that say why a row is or is not ticked, as chips coloured by
-   severity: Ember for a row that cannot be imported, Lantern Amber for one to
-   look at first, neutral for a plain note, and no chip at all for 'ok'. This
-   is the one place a warning hue appears, a named exception to The One
-   Failure Rule (DESIGN.md). The words are the second channel, so colour is
-   never the only thing telling two chips apart. A row that could not be read
-   carries the reason on its chip, since the chip itself only says that it
-   could not. */
-const SEVERITY_CLASS = { block: "is-block", warn: "is-warn", info: "is-info" };
-/* Money in is green whatever its severity: the chip says money arrived, and
-   the words say what it will be. */
-const MONEY_IN = new Set(["credit", "refund", "money_back"]);
-const chipClass = (l) => (MONEY_IN.has(l.key) ? "is-in" : SEVERITY_CLASS[l.severity]);
-function LabelChips({ row }) {
-  const shown = row.labels.filter((l) => SEVERITY_CLASS[l.severity]);
-  return (
-    <span className="upload-chips">
-      {shown.map((l) => (
-        <span key={l.key} className={cx("upload-chip", chipClass(l))}
-          title={l.key === "parse_error" && row.parseError ? row.parseError : undefined}>{l.text}</span>
-      ))}
-    </span>
-  );
-}
-
-/* The category picker: a native select, redrawn like every select in the
-   app, grouped by group as quick entry's item picker is. This month's lines
-   come first (the server lists them first); a category the month has no
-   line for is still offered, under its group marked as such, since picking
-   it is how a line gets created at £0. */
-function CategoryPicker({ row, categories, disabled, onChange }) {
-  const groups = [];
-  for (const c of categories) {
-    const key = `${c.inMonth ? "in" : "out"}:${c.groupId}`;
-    let g = groups.find((x) => x.key === key);
-    if (!g) groups.push((g = { key, label: c.inMonth ? c.groupName : `${c.groupName} · not this month`, items: [] }));
-    g.items.push(c);
-  }
-  return (
-    <select className={cx("tinput sel upload-category", row.categoryId == null && "is-empty")}
-      value={row.categoryId == null ? "" : String(row.categoryId)} disabled={disabled}
-      aria-label={`Category for ${row.name}`}
-      onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}>
-      <option value="">No category</option>
-      {groups.map((g) => (
-        <optgroup key={g.key} label={g.label}>
-          {g.items.map((c) => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
-        </optgroup>
-      ))}
-    </select>
-  );
-}
-
-/* One account's run of rows, under a separator that names the account and
-   its bank, with the count kept quiet beside them.
-
-   A statement covering many months brings hundreds of rows whose only
-   warning is that they fall outside this one; those fold under a disclosure
-   at the foot of the section, closed until asked for, so the month's own
-   rows are what the list is about. A filter shows exactly what it found, so
-   while one is on nothing folds.
-
-   The count is the account's rows less its transfers, filter or no filter:
-   the transfers are counted in their own section, at the foot. */
-function AccountSection({ entry, rows, folding, review, currency, onUpdate, lockTransfers }) {
-  const { account, bank } = entry;
-  const [open, setOpen] = useState(false);
-  const outside = folding ? rows.filter(onlyOutOfMonth) : [];
-  const shown = folding ? rows.filter((r) => !onlyOutOfMonth(r)) : rows;
-  const own = entry.rows.filter((r) => r.kind !== "transfer").length;
-  const draw = (r) => <ReviewRow key={r.id} row={r} review={review} currency={currency} onUpdate={onUpdate} lockTransfers={lockTransfers} />;
-  return (
-    <section className="upload-section" data-account-section={account.id} aria-label={`${account.name} rows`}>
-      <div className="upload-separator" data-account-separator>
-        <span className="upload-separator-name">{account.name}</span>
-        {bank && <span className="upload-separator-bank">{bank.name}</span>}
-        <span className="num upload-separator-count">{own} {own === 1 ? "row" : "rows"}</span>
-      </div>
-      {sinkBlocked(shown).map(draw)}
-      {outside.length > 0 && (
-        <>
-          <button type="button" className={cx("upload-fold", open && "is-open")} data-out-of-month
-            aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-            <Icons.right size={14} className="upload-fold-caret" />
-            <span className="num">{outside.length}</span> {outside.length === 1 ? "row" : "rows"} outside this month
-          </button>
-          {open && sinkBlocked(outside).map(draw)}
-        </>
-      )}
-    </section>
-  );
-}
-
-/* Every transfer in the review, from every account, in one section at the
-   foot of the list. A transfer is money moving between the household's own
-   accounts: it writes nothing, so it is set apart from the spending rather
-   than left among it. It folds the way rows outside the month do, behind a
-   disclosure that says how many, closed until asked for; under a filter it
-   starts open, since a filter shows exactly what it found. Opened, each
-   account's transfers sit under a quiet line naming it, since the account
-   separators no longer frame them. The rows are the same rows as anywhere
-   else in the review. */
-function TransfersSection({ groups, open, onToggle, review, currency, onUpdate, lockTransfers }) {
-  const count = groups.reduce((n, g) => n + g.rows.length, 0);
-  return (
-    <section className="upload-section upload-transfers" data-transfers aria-label="Transfers">
-      <button type="button" className={cx("upload-fold", open && "is-open")} data-transfers-fold
-        aria-expanded={open} onClick={onToggle}>
-        <Icons.right size={14} className="upload-fold-caret" />
-        <span className="num">{count}</span> {count === 1 ? "transfer" : "transfers"}
-      </button>
-      {open && groups.map(({ entry, rows }) => (
-        <div key={entry.account.id} className="upload-transfers-account" data-transfers-account={entry.account.id}>
-          <div className="upload-transfers-from">
-            <span className="upload-transfers-name" data-transfers-account-name>{entry.account.name}</span>
-            {entry.bank && <span>{entry.bank.name}</span>}
-          </div>
-          {sinkBlocked(rows).map((r) => <ReviewRow key={r.id} row={r} review={review} currency={currency} onUpdate={onUpdate} lockTransfers={lockTransfers} />)}
-        </div>
-      ))}
-    </section>
-  );
-}
-
-/* The filter row: one chip per label in the review, with its count, across
-   every account. One filter at a time; pressing the lit one again clears it.
-   These carry no severity colour - they are controls, and the colour belongs
-   to the chips on the rows they find. */
-function FilterChips({ counts, active, onPick }) {
-  if (counts.length === 0) return null;
-  return (
-    <div className="upload-filters" data-filters role="group" aria-label="Show only rows labelled">
-      {counts.map((c) => (
-        <button key={c.key} type="button" data-filter={c.key} aria-pressed={active === c.key}
-          className={cx("upload-filter", active === c.key && "is-on")}
-          onClick={() => onPick(active === c.key ? null : c.key)}>{c.text} · {c.count}</button>
-      ))}
-    </div>
-  );
-}
-
-/* ---- the review step --------------------------------------------------- */
-function ReviewStep({ review, currency, busy, onUpdate, onBack, onDiscard, onConfirm }) {
-  const { state, dispatch } = useStore();
-  const lockTransfers = state.settings.lockTransfers === true;
-  const [filter, setFilter] = useState(null);
-  // The Transfers section's open state: null until it is pressed, and then
-  // whatever it was pressed to. Held here rather than in the section, so it
-  // outlives the section going while it has no rows. Each new filter puts it
-  // back to its default.
-  const [transfersOpen, setTransfersOpen] = useState(null);
-  const counts = labelCounts(review.accounts);
-  // A filter whose last row has gone (ticked, re-labelled) lets go by itself.
-  const active = counts.some((c) => c.key === filter) ? filter : null;
-  const { sections, transfers } = splitTransfers(review.accounts
-    .map((entry) => ({ entry, rows: active ? entry.rows.filter((r) => r.labels.some((l) => l.key === active)) : entry.rows })));
-  const showTransfers = transfersOpen ?? !!active;
-  const pickFilter = (key) => { setFilter(key); setTransfersOpen(null); };
-  return (
-    <div data-review className="upload-review">
-      {/* The filters on the left; on the right, a preference that holds for
-          every upload. It is drawn as a filter chip is (pressed, not
-          coloured), since it is a switch of the same weight. */}
-      <div className="upload-toolbar">
-        <FilterChips counts={counts} active={active} onPick={pickFilter} />
-        <button type="button" data-lock-transfers aria-pressed={lockTransfers}
-          className={cx("upload-filter upload-lock", lockTransfers && "is-on")}
-          title={lockTransfers ? "Transfers can't be ticked. Press to let a tick import one as spending." : "Ticking a transfer imports it as spending. Press to stop that."}
-          onClick={() => dispatch({ type: "updateSettings", patch: { lockTransfers: !lockTransfers } })}>
-          Lock transfers
-        </button>
-      </div>
-      {sections.length === 0 && transfers.length === 0 ? (
-        <EmptyState icon={Icons.copy} inline>None of these files had a transaction in them to review.</EmptyState>
-      ) : (
-        <div className="panel is-clipped upload-list">
-          {sections.map(({ entry, rows }) => (
-            <AccountSection key={entry.account.id} entry={entry} rows={rows} folding={!active} review={review} currency={currency} onUpdate={onUpdate} lockTransfers={lockTransfers} />
-          ))}
-          {transfers.length > 0 && (
-            <TransfersSection groups={transfers} open={showTransfers} onToggle={() => setTransfersOpen(!showTransfers)}
-              review={review} currency={currency} onUpdate={onUpdate} lockTransfers={lockTransfers} />
-          )}
-        </div>
-      )}
-      <ReviewFoot review={review} currency={currency} busy={busy} onBack={onBack} onDiscard={onDiscard} onConfirm={onConfirm} />
-    </div>
-  );
-}
-
-/* The review's footer. Confirm, with what it will do said quietly beside it,
-   and next to that what the month will be over by once it has: per category,
-   worked out here from the ticks as they stand, in the failure hue because
-   over plan is the failure. It also catches a row in the wrong category - a
-   line that suddenly goes over is usually one. */
-function ReviewFoot({ review, currency, busy, onBack, onDiscard, onConfirm }) {
-  const out = importOutcome(review);
-  const money = (cents) => fmt(currency, cents / 100);
-  const parts = [`${out.count} ${out.count === 1 ? "entry" : "entries"} · ${money(out.totalCents)}`];
-  if (out.refunds) parts.push(`${out.refunds} ${out.refunds === 1 ? "refund" : "refunds"} · ${money(out.refundCents)}`);
-  if (out.moneyBack) parts.push(`${money(out.moneyBackCents)} money back`);
-  if (out.linked) parts.push(`${out.linked} matched`);
-  if (out.learnt) parts.push(`${out.learnt} to learn from`);
-  return (
-    <div className="upload-foot upload-review-foot">
-      <button className="link-btn upload-back" onClick={onBack}><Icons.left size={14} /> Back to files</button>
-      <button className="btn btn-sm btn-ghost btn-quiet" onClick={onDiscard}><Icons.trash size={14} /> Discard</button>
-      <span className="upload-foot-spacer" />
-      {out.over.length > 0 && (
-        <span className="upload-over" data-over-plan>
-          Over plan after import: {out.over.map((o) => `${o.name} +${money(o.overCents)}`).join(", ")}
-        </span>
-      )}
-      <span className="num upload-summary" data-confirm-summary>{parts.join(" · ")}</span>
-      <button className="btn btn-primary" disabled={busy || (out.count === 0 && out.linked === 0 && out.learnt === 0 && out.refunds === 0 && out.moneyBack === 0)} onClick={onConfirm}>Confirm</button>
-    </div>
-  );
-}
-
 const noop = () => {};
 
 /* ---- previous imports --------------------------------------------------
-   This month's imported batches, newest first, at the foot of the sheet in
-   both steps: the date, the files and how many entries each still has, with
+   This month's imported batches, newest first, at the foot of the upload
+   step: the date, the files and how many entries each still has, with
    Undo. Undo takes out exactly the entries that import wrote (even edited
    ones) and puts the upload back in progress with every choice intact, so it
    asks first. */
@@ -1042,6 +550,9 @@ function PreviousImports({ history, onUndo }) {
 }
 
 /* ---- the sheet --------------------------------------------------------- */
+/* Wider than the other drawers, because the review is two panes. */
+const WIDTH = { key: "upload", width: 940, min: 720 };
+
 /* 'today' is the day the sheet takes as today (a Date), for tests; left out,
    it is the computer's own day. */
 function UploadSheet({ month, period, currency, today, onClose }) {
@@ -1074,6 +585,7 @@ function UploadSheet({ month, period, currency, today, onClose }) {
     setBusy(true);
     try {
       await imports.discard(review.batch.id);
+      decisions.reset();
       setStep("upload");
     } catch (err) {
       toast(err.message, "error");
@@ -1121,13 +633,16 @@ function UploadSheet({ month, period, currency, today, onClose }) {
      that, rather than guessing at it here. A refused write is said in a toast,
      since it belongs to no one place on the review. */
   const updateRow = useCallback(async (row, patch) => {
+    let ok = true;
     try { await imports.updateRow(row.id, patch); }
-    catch (err) { toast(err.message, "error"); }
+    catch (err) { ok = false; toast(err.message, "error"); }
     await load();
+    return ok;
   }, [imports, load, toast]);
+  const decisions = useDecisions(updateRow);
 
   return (
-    <Sheet label="Upload transactions" className="quick-sheet upload-sheet" closeLabel="Close the upload" onClose={ask || assigning ? noop : onClose}
+    <Sheet label="Upload transactions" className="quick-sheet upload-sheet" resize={WIDTH} closeLabel="Close the upload" onClose={ask || assigning ? noop : onClose}
       head={
         <div className="upload-head-id">
           <span className="upload-head-mark"><Icons.upload size={18} /></span>
@@ -1138,10 +653,11 @@ function UploadSheet({ month, period, currency, today, onClose }) {
         </div>
       }>
       {review && step === "upload" && <UploadStep review={review} month={month} period={period} today={today} onChanged={load} onReview={() => setStep("review")} onAsking={setAssigning} />}
-      {review && step === "review" && <ReviewStep review={review} currency={currency} onUpdate={updateRow} onBack={() => setStep("upload")}
+      {review && step === "review" && <ReviewStep review={review} currency={currency} decisions={decisions} onBack={() => setStep("upload")}
         busy={busy} onConfirm={confirm} onDiscard={() => setAsk({ kind: "discard" })} />}
 
-      {review && <PreviousImports history={history} onUndo={(batch) => setAsk({ kind: "undo", batch })} />}
+      {/* Not beside a review: an import can't be undone while another is in progress. */}
+      {review && step === "upload" && <PreviousImports history={history} onUndo={(batch) => setAsk({ kind: "undo", batch })} />}
 
       {ask && ask.kind === "undo" && (
         <ConfirmDialog title="Undo this import?" confirmLabel="Undo import"

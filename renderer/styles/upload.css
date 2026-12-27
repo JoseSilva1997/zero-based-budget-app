@@ -12,9 +12,6 @@
    Inkwell and the accent stays put away. `auto` on the right margin puts the
    close button at the far edge. */
 .upload-sheet .sheet-head { border-bottom: 0; }
-/* A drawer down the right edge like Add spend (quickentry.css), wider because
-   the review is a table. */
-.sheet.quick-sheet.upload-sheet { width: min(940px, 100vw); }
 .upload-head-id { display: flex; align-items: center; gap: 11px; margin-right: auto; }
 .upload-head-mark {
   width: 34px; height: 34px; border-radius: 9px; flex: none;
@@ -131,30 +128,145 @@
 .upload-foot .btn:disabled { opacity: .4; pointer-events: none; }
 .upload-back { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-13); color: var(--ink-2); }
 
-/* ---- the review list -----------------------------------------------------
-   One card holding every account's rows, a separator between accounts. The
-   row is dense on purpose - a nine-month Revolut export is three hundred of
-   them - so it is 40px rather than the budget's 50, with the same quiet
-   fields that look like text until touched.
+/* ---- the review: one category at a time ------------------------------------
+   Two panes filling the sheet, each scrolling by itself, so the footer never
+   leaves the screen however long a statement is: the rail of categories, and
+   the page for the one it is on. */
+.upload-sheet .sheet-body:has(> .sort) { padding: 0; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+.sort { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--rule); }
+.sort-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 256px minmax(0, 1fr); }
+.sort-none { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-6); }
+.sort-rail, .sort-page { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
 
-   Tracks: tick, date, name, category, amount, labels, actions. Every row is
-   its own grid, so only the name and category tracks flex and everything
-   else is a fixed width: that is what keeps the columns lined up from one
-   row to the next, whatever chips or buttons a row happens to carry. The
-   candidate rows under "Same as existing" use the same tracks, so their
-   date, name and amount sit under the row's own. */
-.upload-list { display: flex; flex-direction: column; }
-/* The review's tracks, once, for the rows and the candidates under them. The
-   chips and the buttons are the only fixed-ish ones; the name and the category
-   take what is left, so a narrower drawer squeezes the labels (which wrap)
-   before it squeezes the names. */
-.upload-sheet { --upload-cols: 22px 52px minmax(0, 1.5fr) minmax(0, 1fr) 80px minmax(120px, 190px) 64px; }
-.upload-row {
-  display: grid; align-items: center; gap: var(--space-4);
-  grid-template-columns: var(--upload-cols);
-  min-height: 40px; padding: 3px var(--space-6);
+.sort-side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--rule); background: var(--wash-head); }
+.sort-rail { flex: 1; min-height: 0; padding: 14px var(--space-4); }
+.sort-group + .sort-group { margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--rule); }
+.sort-group h3 { margin: 0; padding: 0 var(--space-4) var(--space-2); font-size: var(--text-15); font-weight: 700; color: var(--ink); }
+.sort-stop {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%;
+  padding: 5px var(--space-4); border: 0; border-radius: var(--radius-2xs); background: transparent;
+  color: var(--ink); font-size: var(--text-13); font-weight: 500; text-align: left;
 }
-.upload-row + .upload-row { border-top: 1px solid var(--rule-faint); }
+.sort-stop > .truncate { flex: 1; min-width: 0; }
+/* The tick for a category looked at follows its name. */
+.sort-stop-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
+.sort-stop-name > svg { flex: none; color: var(--muted); }
+.sort-stop:hover { background: var(--nav-hover); }
+.sort-stop.is-none { color: var(--muted); }
+.sort-stop.is-on { background: var(--nav-active); color: var(--nav-active-ink); font-weight: 600; }
+.sort-over { flex: none; font-size: var(--text-11); color: var(--breach-ink); }
+.sort-check { flex: none; font-size: var(--text-11); font-weight: 500; color: var(--muted); }
+/* Owner-approved traffic light (DESIGN.md, The Label Chip Exception): dark ink
+   on both, which clears 4.5:1 on each. */
+.sort-count {
+  flex: none; display: grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px;
+  border-radius: 4px; color: var(--on-ink); font-size: var(--text-10); font-weight: 700; line-height: 1;
+}
+.sort-count.is-sure { background: var(--money-in); }
+.sort-count.is-maybe { background: var(--caution); }
+/* Everything has a place: the rail's green, on the one line that was counting
+   down, and in a panel where the waiting list was. */
+.sort-stop.is-done, .sort-stop.is-done:hover { background: color-mix(in srgb, var(--money-in) 14%, transparent); }
+.sort-stop.is-done .sort-check { color: var(--money-in); font-weight: 600; }
+.sort-done {
+  display: flex; align-items: center; gap: var(--space-5); margin-top: var(--space-7); padding: var(--space-5) var(--space-6);
+  border: 1px solid color-mix(in srgb, var(--money-in) 45%, transparent); border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--money-in) 10%, transparent); font-size: var(--text-13); color: var(--ink-2);
+}
+.sort-done > .sort-count { width: 26px; height: 26px; border-radius: var(--radius-3xs); }
+.sort-done strong { display: block; font-size: var(--text-15); font-weight: 600; color: var(--ink); }
+.sort-pages { flex: none; padding: var(--space-3) var(--space-4) 0; }
+.sort-side-foot { flex: none; display: flex; justify-content: space-between; padding: var(--space-3) var(--space-4); }
+
+.sort-page { padding: var(--space-7); container-type: inline-size; }
+.sort-title { display: flex; align-items: baseline; gap: var(--space-6); margin-bottom: var(--space-5); }
+.sort-title h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--text-22); font-weight: 600; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.sort-figure { flex: none; font-size: var(--text-14); color: var(--muted); }
+.sort-figure strong { font-weight: 600; color: var(--ink); }
+.sort-figure.is-over strong { color: var(--breach-ink); }
+.sort-quiet { margin: var(--space-5) 0 0; font-size: var(--text-13); color: var(--muted); }
+
+/* Spent already is the solid fill, what this import adds the lighter one, and
+   past the plan is the plain red every over-budget bar takes. */
+.sort-bar { position: relative; height: 10px; overflow: hidden; border-radius: var(--radius-pill); background: var(--board); box-shadow: inset 0 0 0 1px var(--rule); }
+.sort-bar > span { position: absolute; top: 0; bottom: 0; left: 0; }
+.sort-bar-new { background: var(--accent-ink); }
+.sort-bar-old { background: var(--accent); }
+.sort-bar > .sort-bar-over { right: 0; background: var(--breach-fill); }
+
+.sort-block { margin-top: var(--space-8); }
+.sort-block > .upload-fold { padding-left: var(--space-2); }
+.sort-block + .sort-block:has(> .upload-fold) { margin-top: var(--space-5); }
+.sort-block-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); min-height: 30px; margin-bottom: var(--space-1); }
+.sort-block-head h3 { margin: 0; font-size: var(--text-13); font-weight: 600; color: var(--ink-2); }
+.sort-block-head h3 .num { margin-left: var(--space-1); font-weight: 500; color: var(--muted); }
+.sort-block-head .upload-search { flex: 0 1 240px; }
+.sort-find { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); min-width: 0; }
+.sort-find .btn { flex: none; }
+.sort-filter-count { color: var(--muted); }
+
+/* The filters, opened under the heading of the list they narrow. */
+.sort-filters {
+  display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-5) var(--space-8);
+  margin: var(--space-2) 0 var(--space-5); padding: var(--space-5) var(--space-6);
+  background: var(--wash-tray); border: 1px solid var(--rule-faint); border-radius: var(--radius-sm);
+}
+/* As tall as the page, so a list getting shorter can't scroll the sliders out
+   from under the pointer. */
+.sort-block:has(> .sort-filters) { min-height: calc(100vh - 128px); }
+.sort-filter-accounts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.sort-filter-account { max-width: 200px; min-width: 0; color: var(--ink-2); }
+.sort-filter-account[aria-pressed="true"] { background: var(--ink-2); border-color: var(--ink-2); color: var(--on-ink); }
+
+.sort-list { list-style: none; margin: 0; padding: 0; }
+.sort-list > li { border-top: 1px solid var(--rule-faint); }
+
+/* A transaction. On a category's page everything up to its buttons is one
+   label, so the whole row is the tick. */
+.sort-row { display: flex; align-items: center; gap: var(--space-3); }
+.sort-row:hover { background: var(--wash-head); }
+.sort-pick { flex: 1; min-width: 0; min-height: 40px; display: flex; align-items: center; gap: var(--space-5); padding: var(--space-3) 0 var(--space-3) var(--space-2); font-size: var(--text-14); color: var(--ink-2); }
+label.sort-pick { cursor: pointer; }
+.sort-row.is-placed .sort-pick { color: var(--ink); }
+.sort-row.is-refused .sort-name, .sort-row.is-refused .upload-amount { color: var(--muted); }
+.sort-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sort-rename .tinput { width: 100%; font-size: var(--text-14); }
+.sort-why { font-size: var(--text-12); color: var(--muted); }
+.sort-when { flex: none; font-size: var(--text-12); color: var(--muted); white-space: nowrap; }
+.sort-pick > .upload-chip { flex: none; }
+.sort-pick > .upload-amount { flex: none; min-width: 74px; }
+.sort-answers { flex: none; display: flex; align-items: center; gap: var(--space-2); max-width: 70%; min-width: 0; }
+.sort-answers .btn { min-width: 0; max-width: 150px; }
+.sort-pick > .btn { flex: none; }
+.sort-picker { flex: none; width: 158px; font-family: inherit; font-size: var(--text-12); }
+
+/* A transfer: one line that opens onto the bank's two rows. */
+.transfer-line {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-3);
+  padding: 9px 6px; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer;
+  font: inherit; font-size: var(--text-14);
+}
+.transfer-line.is-open .upload-fold-caret { transform: rotate(90deg); }
+.transfer-line > .upload-fold-caret { color: var(--muted); }
+.transfer-halves { padding-left: var(--space-6); border-top: 1px solid var(--rule-faint); }
+
+/* The panel dragged narrow: the answers take a line of their own under the
+   name, and a category's rows keep the date but not the account. */
+@container (max-width: 620px) {
+  div.sort-pick { flex-wrap: wrap; row-gap: var(--space-2); }
+  div.sort-pick > .sort-name { flex: 1 1 50%; }
+  .sort-answers { order: 1; flex: 1 0 100%; max-width: none; }
+  .sort-account { display: none; }
+  .sort-filters { grid-template-columns: 1fr; }
+  .sort-block-head:has(.sort-find) { flex-wrap: wrap; }
+}
+
+.sort-foot { flex: none; display: flex; align-items: center; gap: var(--space-4); padding: var(--space-5) var(--space-7); border-top: 1px solid var(--rule); }
+.sort-foot .btn { flex: none; }
+.sort-foot .btn:disabled { opacity: .4; pointer-events: none; }
+.sort-foot .sort-next { max-width: 220px; min-width: 0; }
+.sort-foot .sort-confirm { margin-left: auto; }
+
 /* The tick, redrawn: a native checkbox would fill every ticked row with the
    accent, and a review of forty ticked rows would be forty violet squares.
    Ticked is a fact about the row rather than the thing being worked on, so it
@@ -174,23 +286,9 @@
 }
 .upload-tick:disabled { cursor: not-allowed; border-style: dashed; border-color: var(--rule); background-color: transparent; }
 .upload-date { font-size: var(--text-12); color: var(--muted); white-space: nowrap; }
-.upload-row .tinput { font-size: var(--text-13); padding: 4px 8px; }
-.upload-category.is-empty { color: var(--faint); }
 .upload-amount { text-align: right; font-size: var(--text-13); font-weight: 600; white-space: nowrap; }
-/* Money in takes its chips' Ledger Green (DESIGN.md, Label Chip Exception). */
+/* Money in takes Ledger Green (DESIGN.md, Label Chip Exception). */
 .upload-amount.is-in { color: var(--money-in); }
-
-/* The separator between accounts. Not a card head: a label line on Inkwell,
-   since it divides one list rather than opening another. */
-.upload-separator {
-  display: flex; align-items: baseline; gap: var(--space-3);
-  padding: 10px var(--space-6) 8px; background: var(--well);
-  border-bottom: 1px solid var(--rule-faint);
-}
-.upload-section + .upload-section .upload-separator { border-top: 1px solid var(--rule); }
-.upload-separator-name { font-weight: 600; font-size: var(--text-13); }
-.upload-separator-bank { font-size: var(--text-12); color: var(--muted); }
-.upload-separator-count { margin-left: auto; font-size: var(--text-12); color: var(--faint); }
 
 /* ---- label chips ---------------------------------------------------------
    A chip's corner (6px) and the difference chip's caption size, so they read
@@ -216,26 +314,6 @@
 .upload-chip.is-in { color: var(--money-in); border-color: color-mix(in srgb, var(--money-in) 45%, transparent); }
 .upload-chip[title] { cursor: help; }
 
-/* A row that cannot be imported: sunk to the bottom of its section and
-   dimmed, its controls disabled. Everything dims except the chips, which
-   say why in words and have to stay legible to do it. */
-.upload-row.is-blocked > :not(.upload-chips) { opacity: 0.5; }
-
-/* ---- the filter row ------------------------------------------------------
-   Pills, because they are toggles in a row of toggles; the lit one takes the
-   accent edge and Violet Shade, the object being worked on. */
-.upload-toolbar { display: flex; align-items: flex-start; gap: var(--space-4); margin-bottom: var(--space-5); }
-.upload-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
-.upload-lock { margin-left: auto; flex: none; }
-.upload-filter {
-  padding: 4px 11px; border-radius: var(--radius-pill);
-  border: 1px solid var(--rule-strong); background: transparent; color: var(--ink-2);
-  font-size: var(--text-12); font-weight: 500; white-space: nowrap;
-  transition: background-color .12s, border-color .12s, color .12s;
-}
-.upload-filter:hover { background: var(--well); color: var(--ink); }
-.upload-filter.is-on, .upload-filter.is-on:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
-
 /* The fold for rows outside the month: a quiet full-width line at the foot
    of its section, the caret turning as it opens. */
 .upload-fold {
@@ -245,38 +323,18 @@
   transition: background-color .12s, color .12s;
 }
 .upload-fold:hover { background: var(--well); color: var(--ink-2); }
+/* Reads as the page's other headings, which don't fold. */
+.upload-fold.is-heading { border-top: 0; font-size: var(--text-13); font-weight: 600; color: var(--ink-2); }
+.upload-fold.is-heading .num { font-weight: 500; color: var(--muted); }
 .upload-fold-caret { transition: transform .18s; flex: none; }
 .upload-fold.is-open .upload-fold-caret { transform: rotate(90deg); }
-.upload-fold.is-open + .upload-row { border-top: 1px solid var(--rule-faint); }
-
-/* The Transfers section: the same fold, at the foot of the whole list. It
-   closes the list rather than a section, so it takes the full rule that
-   divides one account from the next; first in the list (an upload of only
-   transfers), it needs none. Opened, each account's transfers sit under a
-   quiet line naming it, a step below the account separator: no Inkwell, the
-   name set in the fold's own size, starting where the fold's words do, under
-   its caret. */
-.upload-section + .upload-transfers > .upload-fold { border-top-color: var(--rule); }
-.upload-transfers:first-child > .upload-fold { border-top: 0; }
-.upload-transfers-from {
-  display: flex; align-items: baseline; gap: var(--space-3);
-  padding: var(--space-3) var(--space-6) var(--space-1) calc(var(--space-6) + 14px + var(--space-2));
-  border-top: 1px solid var(--rule-faint);
-  font-size: var(--text-12); color: var(--faint);
-}
-.upload-transfers-name { font-weight: 600; color: var(--muted); }
 
 /* ---- row actions ---------------------------------------------------------
    Two buttons on every row, the note and a menu of the row's other options,
-   quiet until engaged: invisible and unreachable until the row is hovered or
-   holds focus. A row that is a transfer, or matched, already says so at rest
-   (its Transfer chip, its "Same as" line), so the option that undoes it
-   needs no resting presence of its own; an open note, menu or tray keeps its
-   button drawn, since what is open belongs to it. */
-.upload-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); }
-.upload-actions > * { opacity: 0; pointer-events: none; transition: opacity .12s; }
-.upload-row:hover .upload-actions > *, .upload-row:focus-within .upload-actions > * { opacity: 1; pointer-events: auto; }
-.upload-actions > .is-open { opacity: 1; pointer-events: auto; }
+   always drawn (the owner's choice over The Quiet Until Engaged Rule). A note
+   that can't be written stays in place, faded, so the menu never shifts. */
+.upload-actions { flex: none; min-width: 64px; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); }
+.upload-actions > :disabled { opacity: .35; pointer-events: none; }
 /* A row's menu: above the sheet it opens from (.sheet-veil is 70), and each
    option says in a line what it does. */
 .move-menu.upload-row-menu { z-index: 75; min-width: 230px; max-width: 280px; }
@@ -287,78 +345,43 @@
 
 /* ---- the note -----------------------------------------------------------
    A line under its row, not a tray: it belongs to the row rather than
-   opening something else. It starts where the name does (the tick, the date
-   and their gaps in), so the two read as one entry, and it is set a step
-   quieter than the name. */
-.upload-note { padding: 0 var(--space-6) var(--space-2) calc(var(--space-6) + 22px + 52px + 2 * var(--space-4)); }
+   opening something else. It starts where the name does. */
+.upload-note { padding: 0 var(--space-6) var(--space-2) 0; }
+.upload-note.is-ticked { padding-left: calc(var(--space-2) + 16px + var(--space-3)); }
 .upload-note-field { width: 100%; font-size: var(--text-12); color: var(--ink-2); }
-.upload-note + .upload-row { border-top: 1px solid var(--rule-faint); }
 
 /* ---- "Same as existing" --------------------------------------------------
    The candidates open under the row as a tray, the way an item's entries
    open under it on the budget: Tray Wash, so the row and what it opened read
-   as one object. A matched row says what it is the same as where its labels
-   were; it creates no entry, so it is the quietest row in the list. */
+   as one object. */
 .upload-candidates {
   padding: var(--space-3) 0 var(--space-4);
   background: var(--wash-tray); border-top: 1px solid var(--rule-faint);
 }
-.upload-candidates-head { color: var(--faint); margin: 0 var(--space-6) var(--space-2) calc(var(--space-6) + 22px + var(--space-4)); }
+.upload-candidates-head { color: var(--faint); margin: 0 var(--space-6) var(--space-2) var(--space-6); }
 .upload-candidate {
   display: grid; align-items: center; gap: var(--space-4);
-  grid-template-columns: var(--upload-cols);
+  grid-template-columns: 52px minmax(0, 1.5fr) minmax(0, 1fr) 80px 72px;
   padding: var(--space-1) var(--space-6); font-size: var(--text-13);
 }
-.upload-candidate > :first-child { grid-column: 2; }
-.upload-candidate > .btn { grid-column: 7; justify-self: end; }
+.upload-candidate > .btn { grid-column: 5; justify-self: end; }
 /* 9px, the padding the row's own name field sets its text in, so the two
    names start on one line. */
 .upload-candidate-name { color: var(--ink); padding-left: 9px; }
 .upload-candidate-cat { padding-left: 9px; color: var(--muted); font-size: var(--text-12); }
-.upload-linked { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-12); color: var(--ink-2); }
-.upload-linked > svg { flex: none; color: var(--muted); }
-.upload-row.is-linked .upload-name, .upload-row.is-linked .upload-amount { color: var(--muted); }
 
-/* ---- money in ------------------------------------------------------------
-   No category picker: a refund lands on its purchase's line, named where the
-   picker would be; money back is income and leaves that place empty. "Refund of…"
-   opens the purchases it could be in the same tray "Same as existing" uses,
-   with "No purchase" last. The amount carries a + so money in never reads as
-   a spend; it takes no colour, since money arriving isn't a state to flag. */
-.upload-destination { padding-left: 9px; font-size: var(--text-13); color: var(--ink-2); }
-/* A refund's labels and its actions share the last two tracks, so the
-   purchase's name runs on up to the first action instead of stopping at the
-   labels column. The actions keep their room even while hidden at rest. */
-.upload-tail { grid-column: 6 / -1; display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
-.upload-tail > .upload-refund { flex: 1; min-width: 0; }
-.upload-tail > .upload-actions { flex: none; }
-.upload-refund { flex-wrap: nowrap; align-items: center; }
-.upload-refund > .upload-linked { display: block; flex: 0 1 auto; min-width: 0; }
-.upload-candidate-none > :first-child { grid-column: 3; }
+/* ---- a refund's purchases --------------------------------------------------
+   "Refund of…" opens the purchases it could be in the same tray, with a search
+   and "No purchase" last. */
+.upload-candidate-none > :first-child { grid-column: 2; }
 /* The search sits where a candidate's name would, spanning to the amount. */
-.upload-candidate-search > .upload-search { grid-column: 3 / 6; }
+.upload-candidate-search > .upload-search { grid-column: 2 / 5; }
 .upload-search { position: relative; display: flex; align-items: center; min-width: 0; }
 .upload-search > svg { position: absolute; left: 9px; color: var(--muted); pointer-events: none; }
 .upload-search > .tinput { padding-left: 30px; font-size: var(--text-13); background: var(--well); border-color: var(--rule); }
 .upload-search > .tinput::-webkit-search-cancel-button { display: none; }
-.upload-candidate > .upload-candidate-used { grid-column: 7; justify-self: end; font-size: var(--text-12); color: var(--muted); }
+.upload-candidate > .upload-candidate-used { grid-column: 5; justify-self: end; font-size: var(--text-12); color: var(--muted); }
 
-/* The review's footer: Back to files on the left, then everything about
-   Confirm gathered at the right, the over-plan line first because it is the
-   one that might change your mind. */
-.upload-foot-spacer { margin-right: auto; }
-/* With three hundred rows the review is far longer than the sheet, so its
-   footer holds to the sheet's bottom edge while the list scrolls under it:
-   Confirm and the over-plan line are always in view while ticking. The
-   negative offset is the sheet body's own bottom padding, so the footer
-   sits on the sheet's edge rather than floating 30px above it. */
-.upload-review-foot {
-  position: sticky; bottom: calc(-1 * var(--space-8)); z-index: 2;
-  margin-bottom: calc(-1 * var(--space-8)); padding-bottom: var(--space-6);
-  background: var(--board);
-}
-.upload-over { font-size: var(--text-13); font-weight: 600; color: var(--breach-ink); }
-.upload-summary { font-size: var(--text-13); color: var(--muted); white-space: nowrap; }
 
 /* ---- previous imports ----------------------------------------------------
    A plain card of rows at the foot of the sheet, under an object label: a
