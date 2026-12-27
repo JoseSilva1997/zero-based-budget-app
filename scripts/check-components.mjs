@@ -82,6 +82,9 @@ const OWNED = {
   "field-wrap": "MoneyInput",
   "field-chip": "FieldChip", "field-chip-tight": "FieldChip",
 
+  range: "RangeSlider", "range-head": "RangeSlider", "range-value": "RangeSlider",
+  "range-track": "RangeSlider", "range-handle": "RangeSlider",
+
   "date-pick": "DatePick", "date-pick-btn": "DatePick", "date-pick-input": "DatePick",
 };
 

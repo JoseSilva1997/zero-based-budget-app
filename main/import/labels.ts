@@ -108,6 +108,8 @@ export interface RowFacts {
   /** Money in only: where its purchase is, or null for none. 'skipped': a
    *  row of this upload that won't be imported. */
   refundTarget?: 'same_month' | 'earlier_month' | 'skipped' | null;
+  /** Shown to be between your own accounts (main/import/transfers.ts). */
+  ownTransfer?: boolean;
 }
 
 /** What confirming writes for the row, if it is ticked: an entry, a
@@ -141,10 +143,22 @@ export function inBudgetMonth(spentOn: string, monthKey: string): boolean {
   return ym === monthKey || ym === prevMonthKey(monthKey);
 }
 
+/** Whether to ask if an undecided row is a transfer: it resembles ones you
+ *  marked, but nothing shows it is between your own accounts. */
+export function maybeTransfer(f: RowFacts): boolean {
+  const s = f.stored;
+  return !f.ownTransfer && s.kind === null && s.categoryId === null && s.linkedEntryId === null &&
+    f.prediction?.label === 'transfer' && f.prediction.confidence >= LOW_CONFIDENCE;
+}
+
 export function assessRow(f: RowFacts): RowAssessment {
   const s = f.stored;
-  const p = f.prediction && f.prediction.confidence >= LOW_CONFIDENCE ? f.prediction : null;
-  const kind = s.kind ?? (p?.label === 'transfer' ? 'transfer' : 'spend');
+  // A category the month has no line for is yours to pick, never suggested.
+  const p = f.prediction && f.prediction.confidence >= LOW_CONFIDENCE &&
+    (f.prediction.label === 'transfer' || f.inMonth(f.prediction.label)) ? f.prediction : null;
+  // A guess that it is a transfer is only offered (maybeTransfer): it would
+  // take the row out of the import, and it may be a payment to a friend.
+  const kind = s.kind ?? (f.ownTransfer ? 'transfer' : 'spend');
   const categoryId = s.categoryId ?? (p && p.label !== 'transfer' ? p.label : null);
   const name = s.name ?? f.descriptorClean;
 
@@ -161,7 +175,7 @@ export function assessRow(f: RowFacts): RowAssessment {
 
   const labels: Label[] = [];
   // Whatever decided the kind or category was the classifier's middling guess.
-  if (s.categoryId === null && p && p.confidence < HIGH_CONFIDENCE) labels.push(label('low_confidence'));
+  if (s.categoryId === null && p && p.label !== 'transfer' && p.confidence < HIGH_CONFIDENCE) labels.push(label('low_confidence'));
   if (categoryId === null) {
     labels.push(label('uncategorised'));
   } else if (!f.inMonth(categoryId)) {
@@ -209,7 +223,8 @@ function assessMoneyIn(f: RowFacts, name: string): RowAssessment {
   }
   if (f.spentOn && !inBudgetMonth(f.spentOn, f.monthKey)) labels.push(label('out_of_month'));
   const importable = writesAs !== null;
-  const byDefault = labels.every((l) => l.key === 'refund' || l.key === 'money_back');
+  // What looks like a transfer is not taken for a refund without asking.
+  const byDefault = !maybeTransfer(f) && labels.every((l) => l.key === 'refund' || l.key === 'money_back');
   const included = importable && (s.included === null ? byDefault : s.included === 1);
   return { labels, categoryId: null, name, kind: 'spend', included, teaches: false, writesAs };
 }

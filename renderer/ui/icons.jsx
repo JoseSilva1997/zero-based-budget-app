@@ -100,6 +100,7 @@ const Icons = {
     <rect x="2.5" y="6" width="19" height="12" rx="2" />
     <path d="M6.5 10h.01" /><path d="M10 10h.01" /><path d="M13.5 10h.01" /><path d="M17 10h.01" /><path d="M8 14h8" />
   </Ic>,
+  filter: (p) => <Ic {...p} d={["M4 7h16","M7 12h10","M10 17h4"]} />,
   search: (p) => <Ic {...p} d={["M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z","M20 20l-4.2-4.2"]} />,
 };
 

@@ -12,14 +12,21 @@
    veil is only a light dim, with no blur. */
 .sheet-veil:has(> .quick-sheet) { place-items: stretch end; background: rgba(0, 0, 0, 0.35); backdrop-filter: none; }
 .sheet.quick-sheet {
-  width: min(480px, 100vw); max-height: 100vh; height: 100vh;
-  border-width: 0 0 0 1px; border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+  position: relative;
+  width: min(var(--sheet-w, 480px), 100vw); max-height: 100vh; height: 100vh;
+  border-width: 0 0 0 1px; border-radius: 0;
   animation: qe-slide .22s ease;
   /* A drawer is one surface, so its board is the card colour: the fields
      and the recap sit straight on it. */
   --board: var(--raised);
 }
 @keyframes qe-slide { from { transform: translateX(40px); opacity: 0; } }
+/* The left edge drags to resize it. Nothing shows until it is reached for. */
+.sheet-edge { position: absolute; inset: 0 auto 0 0; z-index: 3; width: 8px; cursor: ew-resize; touch-action: none; }
+.sheet-edge::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; transition: background-color .12s; }
+.sheet-edge:hover::before, .sheet-edge:active::before { background: var(--edge-hover); }
+.sheet-edge:focus-visible { outline: 0; }
+.sheet-edge:focus-visible::before { background: var(--focus); }
 @media (prefers-reduced-motion: reduce) { .sheet.quick-sheet { animation: none; } }
 /* The drawer is the panel, so the card inside it gives up being one: the
    fields and the recap sit straight on the drawer. */

@@ -141,7 +141,7 @@ app.whenReady().then(() => {
 
     /* ---- labels and what a row effectively is ---- */
     {
-      const { assessRow, LABELS } = imp('labels.js');
+      const { assessRow, maybeTransfer, LABELS } = imp('labels.js');
       const { HIGH_CONFIDENCE, LOW_CONFIDENCE } = imp('classifier.js');
       const GROC = 11;
       const sure = { label: GROC, confidence: 0.95 };
@@ -172,6 +172,8 @@ app.whenReady().then(() => {
       const mine = assessRow(facts(stored({ categoryId: 12, name: 'Weekly shop', included: 0 })));
       eq([mine.categoryId, mine.name, mine.included], [12, 'Weekly shop', false], 'stored category, name and tick win');
       eq(keys(mine), ['not_in_month'], 'a chosen category with no plan line this month says so');
+      const unplanned = assessRow(facts({ prediction: { label: 13, confidence: 0.95 } }));
+      eq([unplanned.categoryId, keys(unplanned), unplanned.included], [null, ['uncategorised'], false], 'one with no plan line is never suggested, however sure');
 
       // Confidence bands.
       const unsure = assessRow(facts({ prediction: { label: GROC, confidence: (HIGH_CONFIDENCE + LOW_CONFIDENCE) / 2 } }));
@@ -190,15 +192,20 @@ app.whenReady().then(() => {
       eq(forced.included, false, 'a tick without a category does not count');
 
       // Transfers.
-      const transfer = assessRow(facts({ prediction: { label: 'transfer', confidence: 0.9 } }));
-      eq([keys(transfer), transfer.kind, transfer.included], [['transfer'], 'transfer', false], 'a predicted transfer is one, unticked');
-      eq(assessRow(facts({ prediction: { label: 'transfer', confidence: 0.9 }, ...stored({ included: 1 }) })).included, false, 'and stays out while it is a transfer');
+      const guess = { prediction: { label: 'transfer', confidence: 0.9 } };
+      const guessed = assessRow(facts(guess));
+      eq([keys(guessed), guessed.kind, guessed.included], [['uncategorised'], 'spend', false], 'a guessed transfer waits for you, however sure the guess');
+      eq([maybeTransfer(facts(guess)), maybeTransfer(facts({ prediction: { label: 'transfer', confidence: LOW_CONFIDENCE / 2 } })), maybeTransfer(facts())], [true, false, false], 'and is offered as one, unless the guess is wild');
+      eq([stored({ kind: 'spend' }), stored({ categoryId: GROC }), stored({ linkedEntryId: 5 }), { ownTransfer: true }].map((x) => maybeTransfer(facts({ ...guess, ...x }))), [false, false, false, false], 'but not once it is decided');
+      const own = assessRow(facts({ prediction: null, ownTransfer: true }));
+      eq([keys(own), own.kind, own.included], [['transfer'], 'transfer', false], 'one between your own accounts is a transfer, unticked');
+      eq(assessRow(facts({ ownTransfer: true, ...stored({ kind: 'spend', categoryId: GROC, included: 1 }) })).included, true, 'unless you say it is a spend');
       const back = assessRow(facts({ prediction: { label: 'transfer', confidence: 0.9 }, ...stored({ kind: 'spend', categoryId: GROC, included: 1 }) }));
       eq([keys(back), back.kind, back.included], [['ok'], 'spend', true], 'switched back to spend, it can be ticked');
       const marked = assessRow(facts(stored({ kind: 'transfer' })));
       eq([keys(marked), marked.kind], [['transfer'], 'transfer'], 'you can mark a spend a transfer');
       // A transfer writes nothing, so a category, a duplicate or the month says nothing about it.
-      const busy = { prediction: { label: 'transfer', confidence: (HIGH_CONFIDENCE + LOW_CONFIDENCE) / 2 }, duplicates: 1, spentOn: '2026-10-02' };
+      const busy = { ownTransfer: true, prediction: { label: 'transfer', confidence: (HIGH_CONFIDENCE + LOW_CONFIDENCE) / 2 }, duplicates: 1, spentOn: '2026-10-02' };
       eq(keys(assessRow(facts(busy))), ['transfer'], 'a transfer shows only its own chip');
       eq(keys(assessRow(facts({ ...busy, direction: 'credit', descriptorClean: 'ALEX EXAMPLE' }))), ['transfer'], 'and so does a transfer in');
 
@@ -236,8 +243,8 @@ app.whenReady().then(() => {
       }
 
       // Several labels at once.
-      eq(keys(assessRow(facts({ spentOn: '2026-10-01', duplicates: 1, prediction: { label: 13, confidence: 0.4 } }))).sort(),
-        ['low_confidence', 'not_in_month', 'out_of_month', 'possible_duplicate'], 'a row can carry several labels');
+      eq(keys(assessRow(facts({ spentOn: '2026-10-01', duplicates: 1, prediction: { label: GROC, confidence: 0.4 } }))).sort(),
+        ['low_confidence', 'out_of_month', 'possible_duplicate'], 'a row can carry several labels');
 
       // Teaching without importing: an unticked spend whose category you
       // picked trains the classifier on confirm, though it writes no entry.
@@ -251,7 +258,7 @@ app.whenReady().then(() => {
       eq(teaches(stored({ included: 0 })), false, 'an unticked guess you never chose does not teach');
       eq(teaches({ prediction: null, ...stored({ included: 0 }) }), false, 'nor does a row with no category');
       eq(teaches(stored({ categoryId: GROC, kind: 'transfer' })), false, 'a transfer teaches transfer, not its category');
-      eq(teaches({ prediction: { label: 'transfer', confidence: 0.9 }, ...stored({ categoryId: GROC }) }), false, 'nor does a predicted transfer');
+      eq(teaches({ prediction: { label: 'transfer', confidence: 0.9 }, ...stored({ categoryId: GROC, included: 0 }) }), true, 'your category beats a guess that it is a transfer');
       eq(teaches({ duplicates: 1, ...stored({ categoryId: GROC, linkedEntryId: 5 }) }), false, 'a matched row teaches through its entry');
       for (const more of [{ alreadyImported: true }, { notCompleted: true }]) {
         eq(teaches({ ...more, ...stored({ categoryId: GROC, included: 0 }) }), false, `a blocked row does not teach (${Object.keys(more)[0]})`);
@@ -270,7 +277,8 @@ app.whenReady().then(() => {
       eq(keys(credit({ refundTarget: 'same_month', spentOn: '2026-10-02' })), ['refund', 'out_of_month'], 'outside the month it says so');
       eq(credit({ refundTarget: 'same_month', spentOn: '2026-10-02' }).included, false, 'and starts unticked');
       eq(inOut(credit({ refundTarget: 'same_month', ...stored({ kind: 'transfer' }) })), [['transfer'], false, null, null], 'money in marked a transfer writes nothing');
-      eq(keys(credit({ prediction: { label: 'transfer', confidence: 0.9 } })), ['transfer'], 'a predicted transfer in is a transfer');
+      eq(keys(credit({ prediction: { label: 'transfer', confidence: 0.9 } })), ['credit'], 'a guessed transfer in waits too');
+      eq(credit({ refundTarget: 'same_month', prediction: { label: 'transfer', confidence: 0.9 } }).included, false, 'and is not taken for a refund unasked');
       eq(credit({ ...stored({ categoryId: GROC, included: 0 }) }).teaches, false, 'money in never teaches');
       eq(credit({ refundTarget: 'same_month', duplicates: 1 }).labels.map((l) => l.key), ['refund'], 'and is never a possible duplicate');
 
@@ -279,6 +287,72 @@ app.whenReady().then(() => {
       eq(LABELS.not_in_month.text, "Not in this month's plan", 'not_in_month copy');
       eq(LABELS.out_of_month.text, 'Outside this month', 'out_of_month copy');
       eq(LABELS.transfer.severity, 'info', 'a transfer is info');
+    }
+
+    /* ---- transfers between your own accounts ---- */
+    {
+      const { learnPartners, pairTransfers, namedAccount } = imp('transfers.js');
+      let next = 0;
+      const move = (accountId, on, pounds, features = {}, marked = false) =>
+        ({ id: ++next, accountId, on, cents: Math.abs(pounds) * 100, direction: pounds < 0 ? 'debit' : 'credit', features, marked, freed: false, raw: '', name: '', names: null });
+      const pairs = (...m) => { const got = pairTransfers(m).matches; return m.map((x) => { const t = got.get(x.id); return t ? [t.accountId, t.on] : null; }); };
+      eq(pairs(move(1, '2026-09-04', -50), move(2, '2026-09-05', 50)), [[2, '2026-09-05'], [1, '2026-09-04']], 'the same amount out of one account and into another is a transfer');
+      eq(pairs(move(1, '2026-09-08', -50), move(2, '2026-09-10', 50)), [null, null], 'not two days later');
+      eq(pairs(move(1, '2026-09-04', -50), move(2, '2026-09-07', 50)), [[2, '2026-09-07'], [1, '2026-09-04']], 'but Friday to Monday is one day');
+      eq(pairs(move(1, '2026-09-07', -50), move(2, '2026-09-05', 50)), [[2, '2026-09-05'], [1, '2026-09-07']], 'and Saturday to Monday, whichever side is first');
+      eq([['04', '06'], ['04', '08'], ['03', '07']].map(([a, b]) => pairs(move(1, '2026-09-' + a, -50), move(2, '2026-09-' + b, 50))[0]), [null, null, null], 'not Friday to Sunday or Tuesday, nor Thursday to Monday');
+      {
+        const [d, c, late] = [move(1, '2026-09-08', -50, {}, true), move(2, '2026-09-11', 50), move(2, '2026-09-12', 50)];
+        const got = pairTransfers([d, c, late]);
+        eq([got.matches.size, got.options.get(d.id)], [0, [c.id]], 'though one three days away is offered');
+        eq(pairs(d, { ...c, marked: true })[0], [2, '2026-09-11'], 'and pairs when you mark both');
+        const [real, shop, arrival] = [move(1, '2026-09-08', -50), move(3, '2026-09-11', -50), move(2, '2026-09-11', 50)];
+        eq(pairs(real, shop, arrival), [null, null, null], 'and is a rival, so a payment on the day does not take its place');
+        eq(pairs({ ...shop, raw: '1234 05SEP26 CD THE PUB' }, arrival), [null, null], 'a card payment never pairs, told by its wording when the bank gives no type');
+      }
+      eq(pairs(move(1, '2026-09-04', -50), move(2, '2026-09-04', 51)), [null, null], 'nor another amount');
+      eq(pairs(move(1, '2026-09-04', -50), move(1, '2026-09-04', 50)), [null, null], 'nor within one account');
+      for (const f of [{ type: 'DEB' }, { type: 'POS' }, { type: 'DD' }, { type: 'Card payment' }, { type: 'ATM' }, { category: 'Groceries' }]) {
+        eq(pairs(move(1, '2026-09-04', -50, f), move(2, '2026-09-04', 50)), [null, null], `${JSON.stringify(f)} is never a transfer`);
+      }
+      eq(pairs(move(1, '2026-09-04', -50, { type: 'Faster payment', category: 'Transfers' }), move(2, '2026-09-04', 50, { type: 'FPI' }))[0], [2, '2026-09-04'], 'a bank payment can be');
+      eq(pairs(move(1, '2026-09-04', -50, { category: 'uncategorized' }), move(2, '2026-09-04', 50, { category: 'uncategorized' }))[0], [2, '2026-09-04'], "and so can a bank feed's uncategorized row");
+      eq(pairs(move(1, '2026-09-04', -50, { type: 'DEB' }, true), move(2, '2026-09-04', 50))[0], [2, '2026-09-04'], 'and so can anything you marked');
+      eq(pairs(move(1, '2026-09-04', -50), move(1, '2026-09-05', -50), move(2, '2026-09-05', 50)), [null, null, null], 'two payments that fit one arrival are left for you');
+      eq(pairs(move(1, '2026-09-04', -50), move(1, '2026-09-06', -50), move(2, '2026-09-04', 50), move(2, '2026-09-06', 50)), [[2, '2026-09-04'], [2, '2026-09-06'], [1, '2026-09-04'], [1, '2026-09-06']], 'two of each pair up by date');
+
+      // Your word, then names, settle what the amounts alone leave open.
+      const as = (name, m, more = {}) => ({ ...m, name, ...more });
+      const other = (movements, partners) => { const { matches } = pairTransfers(movements, partners); return movements.map((x) => matches.get(x.id)?.otherId ?? null); };
+      {
+        const [a, b, c] = [move(1, '2026-09-04', -50, {}, true), move(1, '2026-09-05', -50), move(2, '2026-09-05', 50)];
+        eq(other([a, b, c]), [c.id, null, a.id], 'a half you marked takes its only possible partner');
+        const d = move(3, '2026-09-04', 50);
+        eq(other([a, { ...c, freed: true }]), [null, null], 'nor one you said is not a transfer');
+        eq(pairTransfers([a, { ...c, freed: true }]).options.get(a.id), [c.id], 'though that is still offered');
+        eq(other([a, c, d]), [null, null, null], 'nor one of two');
+        eq(pairTransfers([a, c, d]).options.get(a.id), [d.id, c.id], 'which are offered, closest first');
+        eq(other([a, { ...c, marked: true }, d]), [c.id, a.id, null], 'and marking one settles it, though the other is closer');
+      }
+      {
+        const past = ['2026-07-04', '2026-08-04'].flatMap((on, i) => [as('SAM EXAMPLE 12', move(1, on, -30 - i)), as('FROM SAM', move(2, on, 30 + i))]);
+        const learned = learnPartners(past, pairTransfers(past).matches);
+        eq([...learned.values()], [2, 1], 'a name seen twice with one account is learned, on both sides');
+        const [sam, shop, c] = [as('SAM EXAMPLE 99', move(1, '2026-09-04', -50)), as('THE PUB', move(3, '2026-09-04', -50)), move(2, '2026-09-04', 50)];
+        eq(other([sam, shop, c]), [null, null, null], 'two ways to pair');
+        eq(other([sam, shop, c], learned), [c.id, null, sam.id], 'are settled by the name');
+        eq(other([sam], learned), [null], 'but a name alone makes no transfer');
+        eq(other([sam, move(3, '2026-09-04', 50)], learned), [null, null], 'nor one with an account it never goes to');
+        eq(learnPartners(past.slice(0, 2), pairTransfers(past.slice(0, 2)).matches).size, 0, 'once is not enough');
+        const mixed = [...past, as('SAM EXAMPLE', move(1, '2026-06-04', -90)), move(3, '2026-06-04', 90)];
+        eq(learnPartners(mixed, pairTransfers(mixed).matches).has('1|debit|sam example'), false, 'nor is a name that goes to two accounts');
+        const n = move(1, '2026-09-04', -50, {}); n.names = 2;
+        eq(other([n, shop, c]), [c.id, null, n.id], 'an account number settles it too');
+      }
+
+      const known = [{ id: 1, account_identifier: '600000-11112222' }, { id: 2, account_identifier: '33334444' }, { id: 3, account_identifier: null }];
+      eq(namedAccount('From A/C 11112222 , Via Mobile Xfer', 2, known), 1, 'an account number of yours names the account');
+      eq([namedAccount('25AUG A/C 11112222', 1, known), namedAccount('From A/C 99998888', 2, known), namedAccount('REF 111122223', 2, known)], [null, null, null], "but not the row's own, a stranger's, or part of a longer number");
     }
 
     /* ---- refunds: which purchase money in gives back for ---- */

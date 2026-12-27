@@ -213,4 +213,42 @@ function TextInline({ value, onCommit, className = "", placeholder = "", col, la
   );
 }
 
-export { MoneyInput, DayField, TextInline, FieldChip };
+/* A range picked with two handles on one track. `stops` are the values a handle
+   can rest on, in order, spaced evenly whatever their size. `value` is
+   [from, to], or null for all of it, which is also what it reports when both
+   handles are at the ends. Two native range inputs, so each handle has the
+   keyboard and a name of its own; pressing the track moves the nearer one. */
+function RangeSlider({ label, names, stops, value, format, onChange }) {
+  const last = stops.length - 1;
+  const first = value ? stops.findIndex((s) => s >= value[0]) : 0;
+  const lo = first < 0 ? last : first;
+  const hi = value ? Math.max(lo, stops.findLastIndex((s) => s <= value[1])) : last;
+  const set = (a, b) => onChange(a === 0 && b === last ? null : [stops[a], stops[b]]);
+  const setLo = (i) => set(Math.min(i, hi), hi);
+  const setHi = (i) => set(lo, Math.max(i, lo));
+  const onTrack = (e) => {
+    if (e.target !== e.currentTarget) return;
+    const box = e.currentTarget.getBoundingClientRect();
+    const i = Math.round(Math.min(1, Math.max(0, (e.clientX - box.left - 12) / (box.width - 24))) * last);
+    if (i < lo || (i <= hi && i - lo < hi - i)) setLo(i); else setHi(i);
+  };
+  const handle = (name, i, move, onTop) => (
+    <input type="range" className={cx("range-handle", onTop && "is-top")} min={0} max={last} step={1} value={i}
+      aria-label={name} aria-valuetext={format(stops[i])} onChange={(e) => move(Number(e.target.value))} />
+  );
+  return (
+    <div className="range" role="group" aria-label={label}>
+      <div className="range-head">
+        <span>{label}</span>
+        <span className="num range-value">{lo === hi ? format(stops[lo]) : `${format(stops[lo])} – ${format(stops[hi])}`}</span>
+      </div>
+      <div className="range-track" style={{ "--from": lo / last, "--to": hi / last }} onClick={onTrack}>
+        {/* Where the handles meet, the one with room to move is on top. */}
+        {handle(names[0], lo, setLo, lo > last / 2)}
+        {handle(names[1], hi, setHi, false)}
+      </div>
+    </div>
+  );
+}
+
+export { MoneyInput, DayField, TextInline, FieldChip, RangeSlider };

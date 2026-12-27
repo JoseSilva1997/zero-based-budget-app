@@ -532,6 +532,15 @@ export interface ImportRowRead {
   teaches: boolean;
   /** The classifier's guess (a category id, or 'transfer'), or null. */
   prediction: { label: number | 'transfer'; confidence: number } | null;
+  /** The other side of a transfer between your accounts: which account, and
+   *  when it is dated there (null when only its number was given), and
+   *  its row when that is in this upload. */
+  transferMatch: { accountName: string; on: string | null; rowId: number | null } | null;
+  /** Rows of this upload that could be its other side: the same amount the
+   *  other way on another account, not yet paired. Closest first. */
+  transferOptions: number[];
+  /** Undecided, and it resembles transfers you marked before. */
+  maybeTransfer: boolean;
   labels: ImportLabel[];
   duplicates: ImportDuplicate[];
   /** What Confirm writes for it if ticked: an entry, a refund (a negative

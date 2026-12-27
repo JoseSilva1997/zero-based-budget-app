@@ -40,7 +40,7 @@
    ============================================================ */
 export { Icons, MsIcons } from "./icons.jsx";
 export { PageHeader, Section } from "./layout.jsx";
-export { MoneyInput, DayField, TextInline, FieldChip } from "./inputs.jsx";
+export { MoneyInput, DayField, TextInline, FieldChip, RangeSlider } from "./inputs.jsx";
 export { DatePick } from "./datepick.jsx";
 export { Tile, Stat, Avatar, DiffPill, MiniBar, Spinner } from "./readouts.jsx";
 export { ObjectRow } from "./rows.jsx";

@@ -13,6 +13,8 @@ import { DayField, EmptyState, FieldChip, Icons, Sheet } from './ui/index.js';
 import { cx, entryDate, entryDayLabel, evalMoney, flatItems, fmt, isExpr, monthLabel, recentEntries } from './lib/index.js';
 import { useStore } from './store.jsx';
 
+const WIDTH = { key: "spend", width: 480, min: 400 };
+
 /* One suggestion row. Unresolved ones (their item is not in this month) say so
    rather than looking identical to the ones that file themselves. */
 function SuggestionRow({ s, active, currency, onPick, id }) {
@@ -327,7 +329,7 @@ function QuickEntrySection({ mo, month, currency, dispatch }) {
 function QuickEntrySheet({ mo, month, currency, dispatch, onClose }) {
   const count = recentEntries(mo).length;
   return (
-    <Sheet label="Add spend" className="quick-sheet" closeLabel="Close add spend" onClose={onClose}
+    <Sheet label="Add spend" className="quick-sheet" resize={WIDTH} closeLabel="Close add spend" onClose={onClose}
       foot={
       <ul className="qe-intro">
         <li><kbd>↑</kbd> <kbd>↓</kbd> in the date change it by a day.</li>
