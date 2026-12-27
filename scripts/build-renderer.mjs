@@ -18,8 +18,10 @@
      node scripts/build-renderer.mjs --dev      one-off dev build (sourcemaps, unminified)
      node scripts/build-renderer.mjs --watch    dev build that rebuilds on every save
 
-   It also exports buildRenderer() so the dev runner (scripts/dev.mjs) can drive
-   the watch build in-process alongside Electron.
+   It also exports buildRenderer() so the dev runner (scripts/dev.mjs) and the
+   browser preview (scripts/preview.cjs) can drive the watch build in-process.
+   The preview passes its own outDir, page and environment, and an onChange
+   callback that tells it what to refresh.
    ============================================================ */
 import esbuild from 'esbuild';
 import { mkdirSync, copyFileSync, writeFileSync, readdirSync, existsSync, watch } from 'node:fs';
@@ -28,7 +30,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const rendererDir = join(root, 'renderer');
-const outDir = join(rendererDir, 'dist');
+const distDir = join(rendererDir, 'dist');
 
 /* data-theme is set here as well as in main.jsx so the first paint, before
    React mounts, is already the default theme rather than an unstyled board.
@@ -49,8 +51,8 @@ const HTML = `<!DOCTYPE html>
 </html>
 `;
 
-/** Copy the static assets (CSS + HTML shell + bundled fonts) into dist. */
-function writeStatics() {
+/** Copy the static assets (CSS + HTML shell + bundled fonts) into outDir. */
+function writeStatics(outDir, html) {
   /* app.css is a manifest of @imports now, so the folder it points at has to
      travel with it. The browser resolves each @import against app.css's own
      location, so dist/styles/ has to mirror renderer/styles/ exactly - and
@@ -62,7 +64,7 @@ function writeStatics() {
   for (const f of readdirSync(styleSrc).filter((n) => n.endsWith('.css'))) {
     copyFileSync(join(styleSrc, f), join(styleOut, f));
   }
-  writeFileSync(join(outDir, 'index.html'), HTML, 'utf8');
+  writeFileSync(join(outDir, 'index.html'), html, 'utf8');
   const fontSrc = join(root, 'assets', 'fonts');
   const fontOut = join(outDir, 'fonts');
   mkdirSync(fontOut, { recursive: true });
@@ -81,7 +83,7 @@ function writeStatics() {
    .css file counts. Only the file that changed is copied, not the full
    writeStatics(): rewriting index.html and the fonts would touch mtimes the
    app's hot reload is watching, costing a reload per save. */
-function watchCss() {
+function watchCss(outDir, onChange) {
   const timers = new Map();
   const mirror = (dir, wanted) => {
     watch(dir, (_event, filename) => {
@@ -93,7 +95,8 @@ function watchCss() {
         if (!existsSync(from)) return;
         const name = relative(rendererDir, from);
         copyFileSync(from, join(outDir, name));
-        console.log(`[renderer] ${name} -> dist`);
+        console.log(`[renderer] ${name} -> ${relative(root, outDir)}`);
+        onChange?.('css');
       }, 50));
     });
   };
@@ -103,10 +106,15 @@ function watchCss() {
 
 /**
  * Build the renderer bundle.
- * @param {{ dev?: boolean, watch?: boolean }} opts
+ * @param {{ dev?: boolean, watch?: boolean, outDir?: string, html?: string,
+ *   nodeEnv?: 'development' | 'production', onChange?: (kind: 'js' | 'css') => void }} opts
+ *   onChange fires after each good rebuild while watching, the first included.
  * @returns {Promise<import('esbuild').BuildContext|void>} the watch context when watching
  */
-export async function buildRenderer({ dev = false, watch = false } = {}) {
+export async function buildRenderer({
+  dev = false, watch = false, outDir = distDir, html = HTML,
+  nodeEnv = dev ? 'development' : 'production', onChange,
+} = {}) {
   mkdirSync(outDir, { recursive: true });
 
   /** @type {import('esbuild').BuildOptions} */
@@ -119,22 +127,28 @@ export async function buildRenderer({ dev = false, watch = false } = {}) {
     jsx: 'automatic', // auto-injects react/jsx-runtime; files don't import React for JSX
     minify: !dev,
     sourcemap: dev,
-    define: { 'process.env.NODE_ENV': dev ? '"development"' : '"production"' },
+    define: { 'process.env.NODE_ENV': JSON.stringify(nodeEnv) },
     legalComments: 'none',
     outfile: join(outDir, 'app.js'),
   };
 
   if (watch) {
+    if (onChange) {
+      options.plugins = [{
+        name: 'on-change',
+        setup: (build) => build.onEnd((result) => { if (!result.errors.length) onChange('js'); }),
+      }];
+    }
     const ctx = await esbuild.context(options);
-    writeStatics();
+    writeStatics(outDir, html);
     await ctx.watch();
-    watchCss();
+    watchCss(outDir, onChange);
     console.log(`[renderer] watching for changes -> ${outDir}`);
     return ctx;
   }
 
   await esbuild.build(options);
-  writeStatics();
+  writeStatics(outDir, html);
   console.log(`[renderer] bundled (${dev ? 'dev' : 'production'}) -> ${outDir}`);
 }
 

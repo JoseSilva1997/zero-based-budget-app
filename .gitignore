@@ -1,6 +1,8 @@
 node_modules/
 build/
 renderer/dist/
+# browser preview output and its sample database (scripts/preview.cjs)
+.preview/
 release/
 *.log
 .DS_Store
